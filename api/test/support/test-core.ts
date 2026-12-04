@@ -1,0 +1,133 @@
+import { resolve } from 'node:path';
+import {
+  type AccountWithPermissions,
+  APP_PROTOCOL_PATHS,
+  CORE_API_PATHS,
+  CORE_INTERACTION_PATHS,
+  type ConsentDecisionResult,
+  type CurrentAccountResponse,
+  type EnrolledApp,
+  fillPath,
+  RETURN_TO_PARAM,
+} from '@ismou-workspace/contracts';
+import { IN_MEMORY_DATABASE } from '@ismou-workspace/server-kit';
+import { startTestServer, type TestBrowser } from '@ismou-workspace/test-kit';
+import { createCoreApp } from '../../src/core.app';
+import type { CoreConfig } from '../../src/core.config';
+import { openCoreDatabase } from '../../src/database/core-database';
+import type { AppSupervisor } from '../../src/modules/marketplace/app-process.supervisor';
+import type { TestApp } from './test-app';
+
+export const TEST_PASSWORD = 'correct horse battery';
+
+const TEST_DATABASE_CONFIG = {
+  databasePath: IN_MEMORY_DATABASE,
+  migrationsFolder: resolve(import.meta.dirname, '../../drizzle'),
+} satisfies Partial<CoreConfig>;
+
+export interface TestCoreOptions {
+  /** More configuration (where installed apps live...). */
+  config?: Partial<CoreConfig>;
+  /** Its outbound HTTP to apps. */
+  fetch?: typeof globalThis.fetch;
+  /** Its outbound HTTP to app repositories. */
+  repositoryFetch?: typeof globalThis.fetch;
+  /** Its public URL names `localhost` rather than `127.0.0.1`. */
+  localhost?: boolean;
+  /** Runs the servers of the apps it installs. */
+  supervisor?: Pick<AppSupervisor, 'start' | 'stop' | 'status'>;
+}
+
+/** A core on an ephemeral port with a fresh in-memory database, serving only its API. */
+export async function startTestCore({
+  config: extra,
+  fetch,
+  repositoryFetch,
+  localhost = false,
+  supervisor,
+}: TestCoreOptions = {}) {
+  const { database, close: closeDatabase } = openCoreDatabase(TEST_DATABASE_CONFIG);
+  const named = (url: string) => (localhost ? url.replace('127.0.0.1', 'localhost') : url);
+  const server = await startTestServer((url) => {
+    const config: CoreConfig = {
+      ...TEST_DATABASE_CONFIG,
+      port: 0,
+      publicUrl: named(url),
+      ...extra,
+    };
+    return createCoreApp({ database, config, fetch, repositoryFetch, supervisor }).fetch;
+  });
+  const url = named(server.url);
+  return {
+    /** Its database: what no API changes (an account withdrawing a consent). */
+    database,
+    url,
+    api: (path: string) => `${url}${path}`,
+    async close() {
+      await server.close();
+      closeDatabase();
+    },
+  };
+}
+
+export type TestCore = Awaited<ReturnType<typeof startTestCore>>;
+
+export async function register(
+  core: TestCore,
+  browser: TestBrowser,
+  email: string,
+  name = 'Ada Lovelace',
+): Promise<AccountWithPermissions> {
+  const response = await browser.sendJson(core.api(CORE_API_PATHS.registrations), {
+    email,
+    name,
+    password: TEST_PASSWORD,
+  });
+  const { current } = (await response.json()) as CurrentAccountResponse;
+  if (response.status !== 201 || !current)
+    throw new Error(`Registration failed (${response.status}).`);
+  return current;
+}
+
+/** Enrolls the app as an administrator does: its manifest, pasted into the core. */
+export async function enrollApp(core: TestCore, admin: TestBrowser, app: TestApp) {
+  const response = await admin.sendJson(core.api(CORE_API_PATHS.apps), {
+    manifest: await app.manifest(),
+  });
+  if (response.status !== 201) {
+    throw new Error(`Enrollment failed (${response.status}): ${await response.text()}`);
+  }
+  return (await response.json()) as EnrolledApp;
+}
+
+export interface SignInOptions {
+  /** Where the app takes the browser back to. */
+  returnTo?: string;
+  /** What the account answers on the consent screen, if asked. */
+  consent?: 'allow' | 'deny';
+}
+
+/**
+ * Signs into the app as a browser does: the app pushes its request, the core signs in with its
+ * session and, when consent is needed, the consent page posts the answer the account gives.
+ * Returns where the browser ends up, and whether consent was asked.
+ */
+export async function signInToApp(
+  browser: TestBrowser,
+  app: TestApp,
+  { returnTo = '/notes', consent = 'allow' }: SignInOptions = {},
+) {
+  const started = await browser.navigate(
+    `${app.endpoint(APP_PROTOCOL_PATHS.signIn)}?${RETURN_TO_PARAM}=${encodeURIComponent(returnTo)}`,
+  );
+  const consentPage = new URL(started.url);
+  const uid = consentPage.pathname.match(/^\/consent\/([^/]+)$/)?.[1];
+  if (!uid) return { url: started.url, consentAsked: false };
+  const path = consent === 'allow' ? CORE_INTERACTION_PATHS.consent : CORE_INTERACTION_PATHS.denial;
+  const decision = await browser.request(new URL(fillPath(path, { uid }), consentPage).href, {
+    method: 'POST',
+  });
+  const { redirectTo } = (await decision.json()) as ConsentDecisionResult;
+  const { url } = await browser.navigate(redirectTo);
+  return { url, consentAsked: true };
+}

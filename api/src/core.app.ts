@@ -1,0 +1,341 @@
+import {
+  CORE_ACTIVITY_PATHS,
+  CORE_API_PATHS,
+  CORE_PROTOCOL_PATHS,
+  CORE_STORAGE_PATHS,
+  coreIssuerUrl,
+  ENTITY_GRANT,
+} from '@ismou-workspace/contracts';
+import {
+  createApiApp,
+  createRoutedFetch,
+  createSilentLogger,
+  type Logger,
+} from '@ismou-workspace/server-kit';
+import { normalizeImage } from '@ismou-workspace/server-kit/images';
+import type { HttpBindings } from '@hono/node-server';
+import { Hono } from 'hono';
+import type { CoreConfig } from './core.config';
+import type { CoreDatabase } from './database/core-database';
+import { createAccountRepository } from './modules/accounts/account.repository';
+import { createAccountRoutes } from './modules/accounts/account.routes';
+import { createAccountService } from './modules/accounts/account.service';
+import { createCurrentAccountRoutes } from './modules/accounts/current-account.routes';
+import { createActivityRoutes } from './modules/activity/activity.routes';
+import { createActivityEventRepository } from './modules/activity/activity-event.repository';
+import { createActivityLog } from './modules/activity/activity-log.service';
+import { createAccountDeletionNoticeRepository } from './modules/apps/account-deletion-notice.repository';
+import { createAccountDeletionNotifier } from './modules/apps/account-deletion-notifier.service';
+import { createAppGateway } from './modules/apps/app.gateway';
+import { createAppRepository } from './modules/apps/app.repository';
+import { createAppRoutes } from './modules/apps/app.routes';
+import { createAppService } from './modules/apps/app.service';
+import { createRequireApp } from './modules/apps/require-app.middleware';
+import { createSecurityEventService } from './modules/apps/security-event.service';
+import { createAppConsentRepository } from './modules/consents/app-consent.repository';
+import { createDirectoryRoutes } from './modules/directory/directory.routes';
+import { createEntityRoutes, ENTITIES_PREFIX } from './modules/entities/entity.routes';
+import { createEntityService } from './modules/entities/entity.service';
+import { createEntityAccessService } from './modules/entities/entity-access.service';
+import { createEntityActionService } from './modules/entities/entity-action.service';
+import {
+  createEntityGrantService,
+  ENTITY_GRANT_PARAMETERS,
+} from './modules/entities/entity-grant.service';
+import { createEntityShareRepository } from './modules/entities/entity-share.repository';
+import { createEntitySharingService } from './modules/entities/entity-sharing.service';
+import { createProviderGateway } from './modules/entities/provider.gateway';
+import { createEntityTypeRoutes } from './modules/entity-types/entity-type.routes';
+import { createEntityTypeService } from './modules/entity-types/entity-type.service';
+import { BRAND_ICONS_PREFIX, createBrandRoutes } from './modules/launcher/brand.routes';
+import { createLauncherRoutes } from './modules/launcher/launcher.routes';
+import { createLauncherService } from './modules/launcher/launcher.service';
+import { createAppBundleStore } from './modules/marketplace/app-bundle.store';
+import { createAppPackageGateway } from './modules/marketplace/app-package.gateway';
+import type { AppSupervisor } from './modules/marketplace/app-process.supervisor';
+import { createAppRepositoryRepository } from './modules/marketplace/app-repository.repository';
+import { createInstallationRepository } from './modules/marketplace/installation.repository';
+import { createInstalledAppProxy } from './modules/marketplace/installed-app.proxy';
+import { createMarketplaceRoutes } from './modules/marketplace/marketplace.routes';
+import { createMarketplaceService } from './modules/marketplace/marketplace.service';
+import { createAccessTokenService } from './modules/oidc/access-token.service';
+import { createInteractionService } from './modules/oidc/interaction.service';
+import { coreApiResource, createOidcProvider } from './modules/oidc/oidc.provider';
+import { createOidcRoutes } from './modules/oidc/oidc.routes';
+import { createOidcRecordRepository } from './modules/oidc/oidc-record.repository';
+import { createOidcSecretRepository } from './modules/oidc/oidc-secret.repository';
+import { createTokenSigner } from './modules/oidc/token-signer.service';
+import { createBrowserSessionRepository } from './modules/sessions/browser-session.repository';
+import { createBrowserSessionRoutes } from './modules/sessions/browser-session.routes';
+import { createBrowserSessionService } from './modules/sessions/browser-session.service';
+import { createCoreCookies } from './modules/sessions/core.cookies';
+import { createRequireAccount } from './modules/sessions/require-account.middleware';
+import { createRequirePermissions } from './modules/sessions/require-permissions.middleware';
+import { createStorageRoutes, PUBLIC_FILES_PREFIX } from './modules/storage/storage.routes';
+import { CORE_FILE_OWNER, createStorageService } from './modules/storage/storage.service';
+import { createStoredFileRepository } from './modules/storage/stored-file.repository';
+
+/** Where `oidc-provider` sends browsers to sign in or consent: served by the API, not the SPA. */
+const INTERACTION_PREFIX = '/interaction/';
+
+export interface CoreAppOptions {
+  database: CoreDatabase;
+  config: CoreConfig;
+  /** Logs every request and unexpected errors. Without one (tests), nothing is logged. */
+  logger?: Logger;
+  /**
+   * Runs the background jobs (the server; tests run them explicitly): purging expired activity
+   * events daily, retrying the account deletion notices apps missed, starting the installed apps.
+   */
+  runBackgroundJobs?: boolean;
+  /** Used to reach apps; injected in tests. */
+  fetch?: typeof globalThis.fetch;
+  /** Used to read app repositories, on the public Internet; injected in tests. */
+  repositoryFetch?: typeof globalThis.fetch;
+  /**
+   * Runs the servers of installed apps (`config.apps` says where their files are). Without one,
+   * the marketplace installs nothing.
+   */
+  supervisor?: Pick<AppSupervisor, 'start' | 'stop' | 'status'>;
+}
+
+/** Composition root of the core: wires repositories, services and routes. */
+export function createCoreApp({
+  database,
+  config,
+  logger,
+  runBackgroundJobs = false,
+  fetch: outboundFetch = globalThis.fetch,
+  repositoryFetch = globalThis.fetch,
+  supervisor,
+}: CoreAppOptions) {
+  const { publicUrl, webRoot } = config;
+  // The apps the core runs are reached on the loopback interface, where they listen; every
+  // other app at its URL.
+  const fetch = createRoutedFetch({
+    routes: () => marketplaceService.internalRoutes(),
+    fetch: outboundFetch,
+  });
+  const issuer = coreIssuerUrl(publicUrl);
+  const cookies = createCoreCookies({ secure: new URL(publicUrl).protocol === 'https:' });
+  const oidcRecords = createOidcRecordRepository(database);
+  const oidcSecrets = createOidcSecretRepository(database);
+  const signer = createTokenSigner({ issuer, secrets: oidcSecrets });
+  const accounts = createAccountRepository(database, { coreUrl: publicUrl });
+  const apps = createAppRepository(database);
+  const appGateway = createAppGateway({ fetch });
+  const securityEvents = createSecurityEventService({ signer, appGateway });
+  const failureLogger = logger ?? createSilentLogger();
+
+  const activityLog = createActivityLog({
+    events: createActivityEventRepository(database),
+    findAccounts: accounts.listByIds,
+    listApps: () => apps.list().map(({ app }) => app),
+    logger: failureLogger,
+  });
+  const accountDeletionNotifier = createAccountDeletionNotifier({
+    apps,
+    notices: createAccountDeletionNoticeRepository(database),
+    securityEvents,
+    logger: failureLogger,
+  });
+  if (runBackgroundJobs) {
+    activityLog.scheduleRetention();
+    accountDeletionNotifier.scheduleRetries();
+  }
+  const recordActivity = activityLog.record;
+
+  const browserSessions = createBrowserSessionService({
+    sessions: createBrowserSessionRepository(database),
+    recordActivity,
+  });
+  const storageService = createStorageService({
+    files: createStoredFileRepository(database),
+    coreUrl: publicUrl,
+    recordActivity,
+  });
+  const accountService = createAccountService({
+    accounts,
+    recordActivity,
+    revokeGrants: oidcRecords.deleteByAccountId,
+    revokeOtherBrowserSessions: browserSessions.revokeOthers,
+    // Account avatars are public files owned by the core itself.
+    avatarFiles: {
+      store: async (picture) =>
+        (await storageService.upload(CORE_FILE_OWNER, 'public', await normalizeImage(picture))).id,
+      discard: (fileId) => storageService.discard(CORE_FILE_OWNER, fileId),
+    },
+    notifyAppsOfDeletion: accountDeletionNotifier.notify,
+  });
+  const consents = createAppConsentRepository(database);
+  const appService = createAppService({
+    coreUrl: publicUrl,
+    apps,
+    appGateway,
+    securityEvents,
+    revokeClient: oidcRecords.deleteByClientId,
+    consents,
+    deleteAppFiles: storageService.deleteAllOf,
+    recordActivity,
+    logger: failureLogger,
+  });
+  const marketplaceService = createMarketplaceService({
+    coreUrl: publicUrl,
+    coreInternalUrl: `http://127.0.0.1:${config.port}`,
+    repositories: createAppRepositoryRepository(database),
+    installations: createInstallationRepository(database),
+    packages: createAppPackageGateway({ fetch: repositoryFetch }),
+    runtime:
+      config.apps && supervisor
+        ? {
+            bundles: createAppBundleStore({
+              appsFolder: config.apps.folder,
+              runtimeModules: config.apps.runtimeModules,
+            }),
+            supervisor,
+          }
+        : undefined,
+    appService,
+    recordActivity,
+    logger: failureLogger,
+  });
+  if (runBackgroundJobs) marketplaceService.startInstalled();
+  const requirePermissions = createRequirePermissions({ cookies, browserSessions, accountService });
+  const provider = createOidcProvider({
+    issuer,
+    coreUrl: publicUrl,
+    records: oidcRecords,
+    secrets: oidcSecrets,
+    signer,
+    accountService,
+    appService,
+    browserSessions,
+    cookies,
+    fetch,
+  });
+  const accessTokens = createAccessTokenService({ provider, consents });
+  const requireApp = createRequireApp({ appService, accessTokens });
+  const requireAccount = createRequireAccount({
+    cookies,
+    browserSessions,
+    accessTokens,
+    accountService,
+  });
+  const entityTypeService = createEntityTypeService({ appService, appGateway });
+  const apiResource = coreApiResource(publicUrl);
+  const interactionService = createInteractionService({
+    provider,
+    apiResource,
+    accountService,
+    appService,
+    entityTypes: entityTypeService,
+    consents,
+    recordActivity,
+  });
+  const launcherService = createLauncherService({ coreUrl: publicUrl, appService });
+  const entityShares = createEntityShareRepository(database);
+  const entityAccess = createEntityAccessService({
+    appService,
+    consents,
+    shares: entityShares,
+    signer,
+    logger: failureLogger,
+  });
+  const providerGateway = createProviderGateway({ fetch });
+  const entityService = createEntityService({
+    entityTypes: entityTypeService,
+    access: entityAccess,
+    shares: entityShares,
+    gateway: providerGateway,
+    logger: failureLogger,
+  });
+  const entityGrants = createEntityGrantService({
+    provider,
+    apiResource,
+    entityTypes: entityTypeService,
+    access: entityAccess,
+  });
+  provider.registerGrantType(
+    ENTITY_GRANT.grantType,
+    entityGrants.exchange,
+    ENTITY_GRANT_PARAMETERS,
+  );
+  const entityActionService = createEntityActionService({
+    entityTypes: entityTypeService,
+    appService,
+    access: entityAccess,
+    grants: entityGrants,
+    signer,
+    gateway: providerGateway,
+  });
+  const entitySharingService = createEntitySharingService({
+    entityTypes: entityTypeService,
+    access: entityAccess,
+    shares: entityShares,
+    gateway: providerGateway,
+    findAccounts: accounts.listByIds,
+    recordActivity,
+  });
+
+  const api = createApiApp<{ Bindings: HttpBindings }>({
+    publicUrl,
+    routes: [
+      createBrandRoutes(),
+      createBrowserSessionRoutes({ accountService, browserSessions, cookies }),
+      createCurrentAccountRoutes({ accountService, requirePermissions, cookies }),
+      createAccountRoutes({ accountService, requirePermissions }),
+      createAppRoutes({ appService, requirePermissions, requireApp }),
+      createMarketplaceRoutes({ marketplaceService, requirePermissions }),
+      createLauncherRoutes({ launcherService, requireAccount }),
+      createDirectoryRoutes({ accountService, requireAccount }),
+      createEntityTypeRoutes({ entityTypeService, requireAccount }),
+      createEntityRoutes({
+        entityService,
+        entitySharingService,
+        entityActionService,
+        requireAccount,
+        accessTokens,
+      }),
+      createOidcRoutes({
+        coreUrl: publicUrl,
+        provider,
+        interactionService,
+        browserSessions,
+        cookies,
+      }),
+      createStorageRoutes({ storageService, requireApp }),
+      createActivityRoutes({ activityLog, requirePermissions, requireApp }),
+    ],
+    webClient: webRoot
+      ? {
+          root: webRoot,
+          serverPrefixes: [
+            '/api/',
+            BRAND_ICONS_PREFIX,
+            PUBLIC_FILES_PREFIX,
+            `${CORE_PROTOCOL_PATHS.oidcIssuer}/`,
+            INTERACTION_PREFIX,
+          ],
+        }
+      : undefined,
+    // Apps' switchers display the icons of Account and Admin; apps display public files.
+    crossOriginResources: [BRAND_ICONS_PREFIX, PUBLIC_FILES_PREFIX],
+    // Apps' servers authenticate with bearer tokens, which no cross-site form can send.
+    csrfExemptPrefixes: [
+      CORE_STORAGE_PATHS.files,
+      CORE_ACTIVITY_PATHS.reports,
+      CORE_API_PATHS.appManifest,
+      ENTITIES_PREFIX,
+    ],
+    logger,
+  });
+  // The apps the core runs answer at `/apps/<id>` with their own stack; the core's stays out.
+  const installedApps = createInstalledAppProxy({ marketplaceService });
+  return new Hono<{ Bindings: HttpBindings }>().all('*', async (context) => {
+    const response = await installedApps(
+      context.req.raw,
+      context.env?.incoming?.socket.remoteAddress,
+    );
+    return response ?? api.fetch(context.req.raw, context.env);
+  });
+}

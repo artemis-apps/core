@@ -1,0 +1,290 @@
+import { randomUUID } from 'node:crypto';
+import {
+  type Account,
+  type AccountDeletion,
+  type AccountPreferences,
+  type AccountPreferencesUpdate,
+  type AccountUpdate,
+  type AccountWithPermissions,
+  ADMIN_PERMISSIONS,
+  type AdminPermission,
+  type AvatarReference,
+  DIRECTORY_SEARCH_LIMIT,
+  isAdminPermission,
+  isBaseAccountPermission,
+  type PasswordChange,
+  type Permission,
+  type RegistrationInput,
+  type SignInInput,
+} from '@ismou-workspace/contracts';
+import { hash, verify } from '@node-rs/argon2';
+import { HTTPException } from 'hono/http-exception';
+import type { RecordActivity } from '../activity/activity-log.service';
+import type { AccountRepository } from './account.repository';
+
+/**
+ * Whether an account holds a permission: its listed core permissions, or one every account holds
+ * (every type permission among them, which no list names).
+ */
+export function holdsPermission({ permissions }: AccountWithPermissions, permission: string) {
+  return isBaseAccountPermission(permission) || (permissions as string[]).includes(permission);
+}
+
+/** A generated avatar drawn from a fresh seed: never the account id, so it can be redrawn. */
+const newGeneratedAvatar = (): AvatarReference => `generated:${randomUUID()}`;
+
+/** Without at least one account able to edit grants, nobody could ever fix permissions. */
+const GUARDIAN_PERMISSION: Permission = 'admin:accounts:write';
+
+/** Where uploaded avatars are kept: public files of the core storage. */
+export interface AvatarFiles {
+  /** Stores (and normalises) a picture; returns its file id. */
+  store: (picture: Blob) => Promise<string>;
+  /** Deletes a picture that is no longer used, if it still exists. */
+  discard: (fileId: string) => void;
+}
+
+export interface AccountServiceOptions {
+  accounts: AccountRepository;
+  /**
+   * Called when an account's permissions change or the account disappears, so every OIDC
+   * session, grant and token issued for it stops being valid.
+   */
+  revokeGrants: (accountId: string) => void;
+  /** Signs the account out of every browser but the one holding `keptSessionToken`. */
+  revokeOtherBrowserSessions: (accountId: string, keptSessionToken: string) => void;
+  avatarFiles: AvatarFiles;
+  /** Tells the enrolled apps an account is gone, so they drop its data (never throws). */
+  notifyAppsOfDeletion: (accountId: string) => void;
+  /** Writes to the activity log (never throws). */
+  recordActivity: RecordActivity;
+}
+
+export function createAccountService({
+  accounts,
+  revokeGrants,
+  revokeOtherBrowserSessions,
+  avatarFiles,
+  notifyAppsOfDeletion,
+  recordActivity,
+}: AccountServiceOptions) {
+  /** Verified against for unknown emails too, so timing does not reveal which emails exist. */
+  const decoyPasswordHash = hash('decoy password');
+
+  function getWithPermissions(accountId: string): AccountWithPermissions {
+    const found = accounts.findWithPermissions(accountId);
+    if (!found) throw new HTTPException(404, { message: 'Account not found.' });
+    return found;
+  }
+
+  function assertEmailAvailable(email: string, accountId?: string) {
+    const owner = accounts.findByEmail(email);
+    if (owner && owner.id !== accountId) {
+      throw new HTTPException(409, { message: 'An account already uses this email.' });
+    }
+  }
+
+  /** Re-authentication before a sensitive change of the signed-in account. */
+  async function verifyPassword(accountId: string, password: string) {
+    const passwordHash = accounts.findPasswordHash(accountId);
+    if (!passwordHash) throw new HTTPException(404, { message: 'Account not found.' });
+    // 403, not 401: the browser session is valid, only this confirmation failed.
+    if (!(await verify(passwordHash, password))) {
+      throw new HTTPException(403, { message: 'The password is wrong.' });
+    }
+  }
+
+  function isLastGuardian(accountId: string, permissions: readonly Permission[]): boolean {
+    return (
+      getWithPermissions(accountId).permissions.includes(GUARDIAN_PERMISSION) &&
+      !permissions.includes(GUARDIAN_PERMISSION) &&
+      accounts.countWithPermission(GUARDIAN_PERMISSION) <= 1
+    );
+  }
+
+  function discardAvatar({ avatar }: Account) {
+    if (avatar.kind === 'file') avatarFiles.discard(avatar.fileId);
+  }
+
+  /** Sets the avatar of an existing account; its previous uploaded picture is deleted. */
+  function replaceAvatar(account: Account, avatar: AvatarReference): AccountWithPermissions {
+    accounts.update(account.id, { avatar });
+    discardAvatar(account);
+    return getWithPermissions(account.id);
+  }
+
+  return {
+    getWithPermissions,
+
+    findWithPermissions(accountId: string): AccountWithPermissions | undefined {
+      return accounts.findWithPermissions(accountId);
+    },
+
+    /** The very first account administers the platform; every account holds the base permissions. */
+    async register({ email, name, password }: RegistrationInput): Promise<AccountWithPermissions> {
+      const passwordHash = await hash(password);
+      // No await below: the checks and the insert run atomically on the single JS thread.
+      assertEmailAvailable(email);
+      const permissions = accounts.count() === 0 ? ADMIN_PERMISSIONS : [];
+      const registered = getWithPermissions(
+        accounts.create({ email, name, passwordHash, avatar: newGeneratedAvatar(), permissions }),
+      );
+      recordActivity({ action: 'account:registered', accountId: registered.account.id });
+      return registered;
+    },
+
+    async authenticate({ email, password }: SignInInput): Promise<AccountWithPermissions> {
+      const credentials = accounts.findCredentials(email);
+      const isValid = await verify(
+        credentials?.passwordHash ?? (await decoyPasswordHash),
+        password,
+      );
+      if (!credentials || !isValid) {
+        recordActivity({
+          action: 'account:sign-in-failed',
+          level: 'warn',
+          accountId: credentials?.accountId ?? null,
+          // The address tried, so attempts on unknown accounts stay visible. Never the password.
+          details: { email },
+        });
+        throw new HTTPException(401, { message: 'Wrong email or password.' });
+      }
+      recordActivity({ action: 'account:signed-in', accountId: credentials.accountId });
+      return getWithPermissions(credentials.accountId);
+    },
+
+    list(): AccountWithPermissions[] {
+      return accounts.listWithPermissions();
+    },
+
+    /** The directory: a few accounts matching a name or an email, to share with them. */
+    searchDirectory(search: string): Account[] {
+      return accounts.search(search, DIRECTORY_SEARCH_LIMIT);
+    },
+
+    /** The directory: the accounts that still exist among `ids`. */
+    findInDirectory(ids: readonly string[]): Account[] {
+      return accounts.listByIds(ids);
+    },
+
+    /** `changedBy`: the administrator making the change, recorded in the activity log. */
+    updatePermissions(
+      accountId: string,
+      permissions: readonly AdminPermission[],
+      changedBy: string,
+    ): AccountWithPermissions {
+      // Nobody edits their own grants: no accidental lock-out, and every change has a witness.
+      if (accountId === changedBy) {
+        throw new HTTPException(403, {
+          message: 'You cannot change your own permissions: ask another administrator.',
+        });
+      }
+      if (isLastGuardian(accountId, permissions)) {
+        throw new HTTPException(409, {
+          message: `At least one account must keep "${GUARDIAN_PERMISSION}".`,
+        });
+      }
+      const previous = getWithPermissions(accountId).permissions.filter(isAdminPermission);
+      accounts.replacePermissions(accountId, permissions);
+      revokeGrants(accountId);
+      recordActivity({
+        action: 'admin:permissions-changed',
+        accountId: changedBy,
+        details: {
+          targetAccountId: accountId,
+          added: permissions.filter((permission) => !previous.includes(permission)),
+          removed: previous.filter((permission) => !permissions.includes(permission)),
+        },
+      });
+      return getWithPermissions(accountId);
+    },
+
+    /** How the account wants the platform to look and speak, in every app. */
+    findPreferences(accountId: string): AccountPreferences | undefined {
+      return accounts.findPreferences(accountId);
+    },
+
+    /**
+     * The account's own preferences. Apps see them in the next ID token they get (claims), the
+     * core's web client at once.
+     */
+    updatePreferences(accountId: string, update: AccountPreferencesUpdate): AccountPreferences {
+      getWithPermissions(accountId);
+      accounts.update(accountId, update);
+      const preferences = accounts.findPreferences(accountId);
+      if (!preferences) throw new HTTPException(404, { message: 'Account not found.' });
+      return preferences;
+    },
+
+    /** The signed-in account changing its own name or email. */
+    updateProfile(accountId: string, { name, email }: AccountUpdate): AccountWithPermissions {
+      getWithPermissions(accountId);
+      if (email !== undefined) assertEmailAvailable(email, accountId);
+      accounts.update(accountId, { name, email });
+      recordActivity({
+        action: 'account:profile-updated',
+        accountId,
+        details: {
+          fields: [
+            ...(name !== undefined ? ['name'] : []),
+            ...(email !== undefined ? ['email'] : []),
+          ],
+        },
+      });
+      return getWithPermissions(accountId);
+    },
+
+    /** Other browsers lose their session: whoever knew the old password is signed out. */
+    async changePassword(
+      accountId: string,
+      { currentPassword, newPassword }: PasswordChange,
+      keptSessionToken: string,
+    ) {
+      await verifyPassword(accountId, currentPassword);
+      accounts.update(accountId, { passwordHash: await hash(newPassword) });
+      revokeOtherBrowserSessions(accountId, keptSessionToken);
+      recordActivity({ action: 'account:password-changed', accountId });
+    },
+
+    async uploadAvatar(accountId: string, picture: Blob): Promise<AccountWithPermissions> {
+      getWithPermissions(accountId);
+      const fileId = await avatarFiles.store(picture);
+      // Read again after the upload: the account may have changed or disappeared meanwhile.
+      const account = accounts.findById(accountId);
+      if (!account) {
+        avatarFiles.discard(fileId);
+        throw new HTTPException(404, { message: 'Account not found.' });
+      }
+      return replaceAvatar(account, `file:${fileId}`);
+    },
+
+    /** Switches to the generated face of `seed` (picked by the person among previews). */
+    regenerateAvatar(accountId: string, seed: string): AccountWithPermissions {
+      const { account } = getWithPermissions(accountId);
+      return replaceAvatar(account, `generated:${seed}`);
+    },
+
+    /** Deletes the account for good, unless the platform would be left without a guardian. */
+    async delete(accountId: string, { password }: AccountDeletion) {
+      await verifyPassword(accountId, password);
+      if (isLastGuardian(accountId, [])) {
+        throw new HTTPException(409, {
+          message: `This is the last account holding "${GUARDIAN_PERMISSION}": grant it to another account first.`,
+        });
+      }
+      const { account } = getWithPermissions(accountId);
+      accounts.delete(accountId);
+      revokeGrants(accountId);
+      discardAvatar(account);
+      notifyAppsOfDeletion(accountId);
+      // The account's name is gone with it: the event keeps who it was.
+      recordActivity({
+        action: 'account:deleted',
+        accountId,
+        details: { name: account.name, email: account.email },
+      });
+    },
+  };
+}
+
+export type AccountService = ReturnType<typeof createAccountService>;

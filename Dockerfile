@@ -1,0 +1,42 @@
+# syntax=docker/dockerfile:1.7
+# Build: docker build -t ghcr.io/ismou-workspace/core .
+ARG NODE_VERSION=26.14.0
+
+FROM node:${NODE_VERSION}-alpine AS base
+ENV PNPM_HOME=/pnpm PATH=/pnpm:$PATH
+RUN npm install --global pnpm@11.16.0
+WORKDIR /repo
+
+FROM base AS build
+# Toolchain for native modules (better-sqlite3, when no prebuilt binary matches).
+RUN apk add --no-cache python3 make g++
+COPY pnpm-lock.yaml pnpm-workspace.yaml ./
+RUN --mount=type=cache,id=pnpm,target=/pnpm/store pnpm fetch
+COPY . .
+RUN --mount=type=cache,id=pnpm,target=/pnpm/store \
+    pnpm install --offline --frozen-lockfile --filter "@ismou-workspace/core-api..." --filter "@ismou-workspace/core-web..."
+RUN pnpm --filter @ismou-workspace/core-web build && pnpm --filter @ismou-workspace/core-api build
+RUN --mount=type=cache,id=pnpm,target=/pnpm/store \
+    pnpm --filter @ismou-workspace/core-api deploy --prod --legacy /prod
+
+FROM node:${NODE_VERSION}-alpine AS runtime
+# PUBLIC_URL is required at runtime: the public origin of Ismou. The apps installed from the
+# marketplace live in /data/apps, and run on the native modules this image holds (node_modules).
+ENV NODE_ENV=production \
+    PORT=4000 \
+    DATABASE_PATH=/data/core.db \
+    APPS_FOLDER=/data/apps \
+    WEB_ROOT=/app/web \
+    MIGRATIONS_FOLDER=/app/drizzle
+WORKDIR /app
+COPY --from=build /prod/node_modules ./node_modules
+COPY --from=build /repo/api/dist ./dist
+COPY --from=build /repo/api/drizzle ./drizzle
+COPY --from=build /repo/web/dist ./web
+RUN mkdir /data && chown node:node /data
+USER node
+VOLUME /data
+EXPOSE 4000
+HEALTHCHECK --interval=30s --timeout=3s \
+  CMD node -e "fetch('http://127.0.0.1:' + process.env.PORT + '/oidc/.well-known/openid-configuration').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+CMD ["node", "--enable-source-maps", "dist/server.mjs"]

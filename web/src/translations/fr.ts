@@ -1,0 +1,435 @@
+import type { Translation } from '@ismou-workspace/translations';
+import type { CoreMessages } from './en';
+
+/** French puts a no-break space (U+00A0) before « : ; ! ? », inside « », and between a number and its unit. */
+export const fr: Translation<CoreMessages> = {
+  fields: {
+    name: 'Nom',
+    email: 'E-mail',
+    password: 'Mot de passe',
+    passwordHint: (minLength: number) => `Au moins ${minLength} caractères.`,
+    errors: {
+      name: 'Saisissez votre nom.',
+      email: 'Saisissez une adresse e-mail valide.',
+      password: 'Saisissez votre mot de passe.',
+      passwordLength: (minLength: number) => `Utilisez au moins ${minLength} caractères.`,
+    },
+  },
+  signIn: {
+    slogan: 'Un seul mot de passe, et c’est tout.',
+    signIn: {
+      heading: 'Connexion',
+      failed: 'Impossible de vous connecter',
+      submit: 'Se connecter',
+      noAccount: 'Pas encore de compte ?',
+      register: 'Créez-en un',
+    },
+    consent: {
+      slogan: 'Il nous faut votre accord.',
+      heading: 'Autoriser cette application',
+      loading: 'Chargement de ce que demande l’application',
+      expired: 'Cette connexion a expiré : recommencez depuis l’application',
+      asks: (name: string) => `${name} souhaite utiliser votre compte pour :`,
+      stores: (app: string, plural: string) =>
+        `${app} peut aussi stocker vos ${plural.toLocaleLowerCase('fr')}`,
+      new: 'Nouveau',
+      signedInAs: 'Connecté',
+      allow: 'Autoriser',
+      deny: 'Refuser',
+      failed: 'Impossible de répondre à l’application',
+    },
+    register: {
+      heading: 'Créez votre compte',
+      failed: 'Impossible de créer votre compte',
+      submit: 'Créer le compte',
+      hasAccount: 'Vous avez déjà un compte ?',
+      signIn: 'Connectez-vous',
+    },
+  },
+  frame: {
+    search: {
+      account: 'Rechercher des utilisateurs',
+      app: 'Rechercher des applications',
+    },
+    backHome: 'Retour à votre compte',
+  },
+  account: {
+    name: 'Compte',
+    navigation: {
+      profile: 'Profil',
+      security: 'Sécurité',
+      appearance: 'Apparence',
+      deletion: 'Supprimer le compte',
+    },
+    profile: {
+      title: 'Profil',
+      description:
+        'Comment vous apparaissez aux personnes et aux applications de cette plateforme.',
+      changePicture: 'Changer votre photo de profil',
+    },
+    security: {
+      title: 'Sécurité',
+      description: 'Comment vous prouvez votre identité à la connexion.',
+      password: {
+        title: 'Mot de passe',
+        description:
+          'Le changer vous déconnecte de tous les autres navigateurs, au cas où quelqu’un d’autre le connaîtrait.',
+        changed: 'Mot de passe changé',
+        changedDescription: 'Tous les autres navigateurs ont été déconnectés.',
+        failed: 'Impossible de changer votre mot de passe',
+        current: 'Mot de passe actuel',
+        new: 'Nouveau mot de passe',
+        confirmation: 'Confirmez le nouveau mot de passe',
+        submit: 'Changer le mot de passe',
+        currentMissing: 'Saisissez votre mot de passe actuel.',
+        mismatch: 'Les deux mots de passe ne correspondent pas.',
+      },
+    },
+    appearance: {
+      title: 'Apparence',
+      description: 'Comment Ismou s’affiche et vous parle, dans toutes les applications.',
+      language: {
+        title: 'Langue',
+        description: 'Les applications l’adoptent au prochain renouvellement de votre session.',
+        label: 'Langue',
+        saved: 'Langue enregistrée',
+        failed: 'Impossible de changer la langue',
+      },
+    },
+    deletion: {
+      title: 'Supprimer le compte',
+      description: 'Quitter définitivement cette plateforme.',
+      section: {
+        title: 'Supprimer votre compte',
+        description: 'Une fois supprimé, votre compte disparaît définitivement.',
+        consequences: {
+          signedOut:
+            'Vous êtes déconnecté d’Ismou et de toutes les applications, sur tous vos appareils.',
+          erased:
+            'Votre nom, votre adresse e-mail et vos permissions sont effacés. Personne ne peut les restaurer.',
+          appData:
+            'Les applications peuvent conserver ce que vous y avez enregistré : supprimez-le d’abord si c’est important.',
+          emailFreed:
+            'L’adresse e-mail redevient libre : n’importe qui peut s’inscrire à nouveau avec.',
+        },
+        delete: 'Supprimer mon compte',
+      },
+      dialog: {
+        title: 'Supprimer définitivement votre compte ?',
+        description: 'Saisissez votre mot de passe pour confirmer. Cette action est irréversible.',
+        failed: 'Impossible de supprimer votre compte',
+        keep: 'Garder mon compte',
+        confirm: 'Supprimer mon compte',
+      },
+    },
+  },
+  admin: {
+    name: 'Admin',
+    home: {
+      title: 'Administration',
+      restricted: 'Seul un administrateur peut administrer cette plateforme.',
+    },
+    navigation: {
+      logs: 'Journaux',
+      marketplace: 'Boutique',
+    },
+    restricted: 'Accès restreint',
+    search: {
+      noMatchDescription: 'Vérifiez l’orthographe, ou essayez un autre mot.',
+      clear: 'Effacer la recherche',
+    },
+    permissions: {
+      none: 'Aucune permission',
+      standard: 'Permissions standard',
+      standardDescription: 'Son profil, et ses propres données dans chaque application',
+    },
+    capabilities: {
+      version: (version: number) => `version ${version}`,
+      provided: 'Fourni par cette application',
+      unlisted: 'Absente du sélecteur d’applications',
+      template: 'modèle',
+    },
+    accounts: {
+      description:
+        'Toutes les personnes qui ont un compte sur cette plateforme, et ce qu’elles ont le droit de faire.',
+      restricted: 'Seul un administrateur peut voir les utilisateurs.',
+      loading: 'Chargement des utilisateurs',
+      failed: 'Impossible de charger les utilisateurs',
+      noMatch: (query: string) => `Aucun utilisateur ne correspond à « ${query} »`,
+      count: (shown: number, total: number) => {
+        const noun = total > 1 ? 'utilisateurs' : 'utilisateur';
+        return shown === total ? `${total} ${noun}` : `${shown} sur ${total} ${noun}`;
+      },
+      actionsFor: (name: string) => `Actions pour ${name}`,
+      editPermissions: 'Modifier les permissions',
+      editPermissionsOf: (name: string) => `Modifier les permissions de ${name}`,
+      copyEmail: 'Copier l’e-mail',
+      rights: {
+        title: (name: string) => `Droits d’administration de ${name}`,
+        description:
+          'Chaque compte peut utiliser son profil et les applications. Ces droits lui permettent aussi d’administrer la plateforme.',
+        failed: 'Impossible d’enregistrer',
+      },
+    },
+    apps: {
+      description:
+        'Les applications connectées à cette plateforme. On s’y connecte avec son compte Ismou.',
+      restricted: 'Seul un administrateur peut voir les applications.',
+      loading: 'Chargement des applications',
+      failed: 'Impossible de charger les applications',
+      empty: {
+        title: 'Aucune application pour l’instant',
+        canManage:
+          'Une application affiche son manifeste tant qu’elle n’est pas enrôlée : collez-le ici avec Enrôler une application.',
+        cannotManage: 'Les applications apparaissent ici une fois enrôlées par un administrateur.',
+      },
+      noMatch: (query: string) => `Aucune application ne correspond à « ${query} »`,
+      count: (shown: number, total: number) => {
+        const noun = total > 1 ? 'applications' : 'application';
+        return shown === total ? `${total} ${noun}` : `${shown} sur ${total} ${noun}`;
+      },
+      enrolled: (host: string, date: string) => `${host} · enrôlée le ${date}`,
+      actionsFor: (name: string) => `Actions pour ${name}`,
+      open: 'Ouvrir l’application',
+      openNamed: (name: string) => `Ouvrir ${name}`,
+      copyAddress: 'Copier l’adresse',
+      revoke: 'Révoquer',
+      reorderFailed: 'Impossible de réordonner les applications',
+      details: {
+        open: 'Voir les détails',
+        title: 'Détails de l’application',
+        description: (name: string) => `Ce que ${name} peut faire sur cette plateforme.`,
+        permissions: 'Elle peut',
+        types: 'Types d’entités',
+        provides: 'Elle fournit',
+        kinds: 'Elle reconnaît',
+        handles: 'Elle prend en charge',
+        identifier: 'Identifiant',
+      },
+      revocation: {
+        title: (name: string) => `Révoquer ${name} ?`,
+        description: (name: string) =>
+          `Tout le monde sera déconnecté de ${name}, qui ne pourra plus connecter personne. Vous pourrez l’enrôler à nouveau plus tard.`,
+        deleteFiles: 'Supprimer aussi ses fichiers',
+        deleteFilesDescription: (name: string) =>
+          `Les fichiers que ${name} a déposés sur la plateforme. Gardez-les pour l’enrôler à nouveau avec ses fichiers.`,
+        failed: 'Impossible de révoquer',
+        confirm: 'Révoquer',
+      },
+      update: {
+        pending: 'Mise à jour à approuver',
+        review: 'Examiner la mise à jour',
+        title: (name: string) => `${name} demande davantage`,
+        description:
+          'Sa mise à jour demande plus que ce que vous avez approuvé. Tant que vous ne l’approuvez pas, elle garde ce qu’elle a ; une fois approuvée, chacun autorise les nouvelles permissions à sa prochaine connexion.',
+        address: 'Adresse',
+        moved: (from: string, to: string) => `De ${from} à ${to}`,
+        permissions: 'Elle pourrait aussi',
+        types: 'Types d’entités nouveaux ou plus récents',
+        provides: 'Elle fournirait aussi',
+        kinds: 'Elle reconnaîtrait aussi',
+        handles: 'Elle prendrait aussi en charge',
+        approve: 'Approuver',
+        decline: 'Refuser',
+        failed: 'Impossible de statuer sur la mise à jour',
+      },
+    },
+    enrollment: {
+      title: 'Enrôler une application',
+      description: 'Indiquez l’adresse de l’application, puis examinez ce qu’elle demande.',
+      reviewDescription: 'Examinez ce qu’elle demande avant de la connecter à Ismou.',
+      address: 'Adresse',
+      addressHint:
+        'Là où vit l’application. Ismou y lit son manifeste : une application non enrôlée renvoie aussi ici d’elle-même.',
+      invalidAddress: 'Saisissez l’adresse complète de l’application, commençant par https://.',
+      pasteInstead: 'Coller plutôt son manifeste',
+      addressInstead: 'Indiquer plutôt son adresse',
+      manifest: 'Manifeste',
+      manifestHint:
+        'Une application affiche son manifeste tant qu’elle n’est pas enrôlée : copiez-le depuis celle-ci.',
+      invalidManifest: 'Ce n’est pas un manifeste d’application.',
+      review: 'Examiner',
+      reviewFailed: 'Impossible d’examiner cette application',
+      handOff: (host: string) =>
+        `${host} s’aperçoit de son enrôlement en quelques secondes : chacun peut alors s’y connecter.`,
+      enrolled: (name: string) => `${name} est enrôlée`,
+      failed: 'Échec de l’enrôlement',
+      enroll: (name: string) => `Enrôler ${name}`,
+      checks: 'Vérifications',
+      permissions: 'Elle pourra',
+      types: 'Types d’entités',
+      provides: 'Elle fournira',
+      kinds: 'Elle reconnaîtra',
+      handles: 'Elle prendra en charge',
+      identifier: 'Identifiant',
+      allClear: 'Rien d’inhabituel à signaler pour cette application.',
+      warnings: {
+        insecure_transport: {
+          title: 'Connexion non chiffrée',
+          description:
+            'Cette application n’est pas servie en HTTPS. Les données qu’elle reçoit pourraient être interceptées.',
+        },
+        replaces_enrolled_app: {
+          title: 'Déjà enrôlée',
+          description:
+            'Cette application est déjà enrôlée. L’enrôler à nouveau remplace ce qu’elle peut faire et en déconnecte tout le monde ; ses données et ses fichiers restent.',
+        },
+        shares_core_origin: {
+          title: 'Partage l’adresse d’Ismou',
+          description:
+            'Cette application vit sous l’adresse d’Ismou. Ses pages pourraient agir au nom de toute personne connectée à Ismou, administrateurs compris : ne l’enrôlez que si vous lui faites autant confiance qu’à Ismou.',
+        },
+        sensitive_permissions: {
+          title: 'Permissions sensibles',
+          description:
+            'Cette application demande des permissions qui lui permettent d’agir au nom des personnes qui l’utilisent. N’enrôlez que des applications de confiance.',
+        },
+      },
+    },
+    marketplace: {
+      title: 'Boutique',
+      description:
+        'Les applications des dépôts auxquels vous faites confiance : Ismou les télécharge, les exécute sous sa propre adresse et les enrôle.',
+      restricted: 'Seul un administrateur peut gérer la boutique.',
+      loading: 'Chargement de la boutique',
+      loadFailed: 'Impossible de charger la boutique',
+      failed: 'Cela n’a pas fonctionné',
+      actionsFor: (name: string) => `Actions pour ${name}`,
+      install: 'Installer',
+      enroll: 'Enrôler',
+      update: (version: string) => `Mettre à jour vers ${version}`,
+      version: (version: string) => `Version ${version}`,
+      restart: 'Redémarrer',
+      removeRepository: 'Retirer le dépôt',
+      repositoryRemoved: 'Son dépôt a été retiré : elle continue de tourner.',
+      states: {
+        installing: 'Installation',
+        starting: 'Démarrage',
+        running: 'En marche',
+        stopped: 'Arrêtée',
+        failed: 'En échec',
+        notEnrolled: 'Non enrôlée',
+      },
+      empty: {
+        title: 'Aucun dépôt',
+        description: 'Ajoutez le dépôt d’une application pour l’installer d’ici.',
+      },
+      addRepository: {
+        title: 'Ajouter un dépôt',
+        description: 'La boutique présente l’application qu’il décrit, dans son ismou-app.json.',
+        url: 'Adresse',
+        urlHint: 'Un dépôt GitHub, ou l’un de ses dossiers (…/tree/main/apps/drive).',
+        invalidUrl: 'Saisissez l’adresse complète du dépôt, commençant par https://.',
+        trust: {
+          title: 'Seulement un dépôt de confiance',
+          description:
+            'Ismou exécute ce qu’il publie, sous sa propre adresse : ses applications peuvent faire tout ce qu’Ismou peut faire.',
+        },
+        failed: 'Impossible d’ajouter ce dépôt',
+        confirm: 'Ajouter',
+      },
+      uninstall: {
+        action: 'Désinstaller',
+        title: (name: string) => `Désinstaller ${name} ?`,
+        description: (name: string) =>
+          `${name} s’arrête et est révoquée : tout le monde en est déconnecté.`,
+        deleteData: 'Supprimer aussi ses données',
+        deleteDataDescription: (name: string) =>
+          `Tout ce que ${name} a enregistré disparaît définitivement, y compris ses fichiers sur Ismou.`,
+        failed: 'Impossible de désinstaller',
+        confirm: 'Désinstaller',
+      },
+    },
+    logs: {
+      title: 'Journaux',
+      description:
+        'Qui a fait quoi sur la plateforme, et depuis quelle application. Conservés 90 jours.',
+      restricted: 'Seul un administrateur peut voir les journaux d’activité.',
+      label: 'Activité',
+      loading: 'Chargement de l’activité',
+      failed: 'Impossible de charger l’activité',
+      noMatch: {
+        title: 'Aucune activité correspondante',
+        description: 'Rien ne correspond à ces filtres sur les 90 derniers jours.',
+      },
+      empty: {
+        title: 'Aucune activité pour l’instant',
+        description:
+          'Les connexions, les modifications et ce que signalent les applications apparaissent ici.',
+      },
+      clearFilters: 'Effacer les filtres',
+      columns: {
+        time: 'Heure',
+        level: 'Niveau',
+        action: 'Action',
+        app: 'Application',
+      },
+      row: (action: string, time: string) => `${action}, ${time}`,
+      actionsFor: (action: string) => `Actions pour ${action}`,
+      loadOlder: 'Charger l’activité plus ancienne',
+      end: (count: number) =>
+        `${count > 1 ? `${count} événements` : `${count} événement`} · début du journal`,
+      justNow: 'à l’instant',
+      coreApp: 'Noyau Ismou',
+      deletedAccount: 'Compte supprimé',
+      noAccount: 'Aucun compte',
+      deletedApp: 'Application supprimée',
+      levels: {
+        info: 'Info',
+        warn: 'Avertissement',
+        error: 'Erreur',
+      },
+      filters: {
+        label: 'Filtres',
+        clear: 'Effacer les filtres',
+        account: {
+          filterBy: 'Filtrer par utilisateur',
+          search: 'Rechercher des utilisateurs',
+          placeholder: 'Rechercher par nom ou e-mail',
+          all: 'Tous les utilisateurs',
+          restricted: (permission: string) =>
+            `Lister les utilisateurs nécessite la permission « ${permission} ». Ouvrez un événement pour filtrer sur son utilisateur.`,
+        },
+        app: {
+          label: 'Application',
+          filterBy: 'Filtrer par application',
+          all: 'Toutes les applications',
+        },
+        level: {
+          label: 'Niveau',
+          filterBy: 'Filtrer par niveau',
+          all: 'Tous les niveaux',
+          warn: 'Avertissements et erreurs',
+          error: 'Erreurs uniquement',
+        },
+        action: {
+          label: 'Action',
+          filterBy: 'Filtrer par action',
+          all: 'Toutes les actions',
+          other: 'Autres',
+          groups: {
+            account: 'Comptes',
+            admin: 'Administration',
+            app: 'Applications',
+            entity: 'Partage',
+            storage: 'Stockage',
+          },
+        },
+      },
+      event: {
+        level: 'Niveau',
+        action: 'Action',
+        account: 'Compte',
+        app: 'Application',
+        eventId: 'ID de l’événement',
+        accountId: 'ID du compte',
+        appId: 'ID de l’application',
+        details: 'Détails',
+        noDetails: 'Aucun détail.',
+        onlyAction: 'Afficher uniquement cette action',
+        onlyAccount: 'Afficher uniquement l’activité de ce compte',
+        onlyApp: 'Afficher uniquement l’activité de cette application',
+      },
+    },
+  },
+};

@@ -1,0 +1,33 @@
+import {
+  CORE_ACCOUNT_PAGE_PATH,
+  CORE_ADMIN_APPS_PAGE_PATH,
+  CORE_ADMIN_MARKETPLACE_PAGE_PATH,
+  CORE_ADMIN_PAGE_PATH,
+  CORE_CONSENT_PAGE_PATH,
+  CORE_SIGN_IN_PAGE_PATH,
+} from '@ismou-workspace/contracts';
+
+/**
+ * Pages of the core web client, which hosts two interfaces (Account, Admin) and the sign-in
+ * pages. Some are part of the contracts because servers and apps link to them.
+ */
+export const CORE_WEB_PATHS = {
+  home: '/',
+  signIn: CORE_SIGN_IN_PAGE_PATH,
+  register: '/register',
+  /** Where an app asks the signed-in account for permissions (`:uid`: the interaction). */
+  consent: CORE_CONSENT_PAGE_PATH,
+  /** Account: the profile is its home. */
+  profile: CORE_ACCOUNT_PAGE_PATH,
+  security: `${CORE_ACCOUNT_PAGE_PATH}/security`,
+  appearance: `${CORE_ACCOUNT_PAGE_PATH}/appearance`,
+  accountDeletion: `${CORE_ACCOUNT_PAGE_PATH}/delete`,
+  admin: CORE_ADMIN_PAGE_PATH,
+  accounts: `${CORE_ADMIN_PAGE_PATH}/accounts`,
+  /** Where administrators enroll apps: unenrolled apps link here. */
+  apps: CORE_ADMIN_APPS_PAGE_PATH,
+  /** App repositories, and the apps the daemon runs from them. */
+  marketplace: CORE_ADMIN_MARKETPLACE_PAGE_PATH,
+  /** The activity log; its filters live in the search params. */
+  logs: `${CORE_ADMIN_PAGE_PATH}/logs`,
+} as const;

@@ -1,0 +1,96 @@
+import type { AppRepositoryInput, Installation } from '@ismou-workspace/contracts';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useRef } from 'react';
+import { LAUNCHER_QUERY_KEY } from '../../../shared/frame/use-launcher';
+import {
+  addRepository,
+  fetchInstallations,
+  fetchRepositories,
+  installApp,
+  removeRepository,
+  uninstallApp,
+  updateInstallation,
+} from '../../api/marketplace.api';
+import { ENROLLED_APPS_QUERY_KEY } from '../apps/use-enrolled-apps';
+
+const MARKETPLACE_QUERY_KEY = ['marketplace'] as const;
+const REPOSITORIES_QUERY_KEY = [...MARKETPLACE_QUERY_KEY, 'repositories'] as const;
+const INSTALLATIONS_QUERY_KEY = [...MARKETPLACE_QUERY_KEY, 'installations'] as const;
+/** While an app is being installed or starts, how often its state is asked again. */
+const INSTALLING_REFRESH_MS = 2_000;
+
+const isSettling = ({ state }: Installation) => state === 'installing' || state === 'starting';
+
+export function useRepositories() {
+  return useQuery({
+    queryKey: REPOSITORIES_QUERY_KEY,
+    queryFn: ({ signal }) => fetchRepositories(signal),
+  });
+}
+
+/**
+ * The installed apps, asked again while one of them settles. Once settled, it is enrolled: the
+ * apps and the launcher show it.
+ */
+export function useInstallations() {
+  const queryClient = useQueryClient();
+  const query = useQuery({
+    queryKey: INSTALLATIONS_QUERY_KEY,
+    queryFn: ({ signal }) => fetchInstallations(signal),
+    refetchInterval: (query) =>
+      query.state.data?.installations.some(isSettling) ? INSTALLING_REFRESH_MS : false,
+  });
+  const settling = query.data?.installations.some(isSettling) ?? false;
+  const wasSettling = useRef(false);
+  useEffect(() => {
+    if (wasSettling.current && !settling) {
+      void queryClient.invalidateQueries({ queryKey: ENROLLED_APPS_QUERY_KEY });
+      void queryClient.invalidateQueries({ queryKey: LAUNCHER_QUERY_KEY });
+    }
+    wasSettling.current = settling;
+  }, [settling, queryClient]);
+  return query;
+}
+
+/** Everything the marketplace shows, and the apps (an uninstalled app is revoked). */
+function useRefreshMarketplace() {
+  const queryClient = useQueryClient();
+  return () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: MARKETPLACE_QUERY_KEY }),
+      queryClient.invalidateQueries({ queryKey: ENROLLED_APPS_QUERY_KEY }),
+      queryClient.invalidateQueries({ queryKey: LAUNCHER_QUERY_KEY }),
+    ]);
+}
+
+export function useAddRepository() {
+  const refresh = useRefreshMarketplace();
+  return useMutation({
+    mutationFn: (input: AppRepositoryInput) => addRepository(input),
+    onSuccess: refresh,
+  });
+}
+
+export function useRemoveRepository() {
+  const refresh = useRefreshMarketplace();
+  return useMutation({ mutationFn: removeRepository, onSuccess: refresh });
+}
+
+export function useInstallApp() {
+  const refresh = useRefreshMarketplace();
+  return useMutation({ mutationFn: installApp, onSuccess: refresh });
+}
+
+export function useUpdateInstallation() {
+  const refresh = useRefreshMarketplace();
+  return useMutation({ mutationFn: updateInstallation, onSuccess: refresh });
+}
+
+export function useUninstallApp() {
+  const refresh = useRefreshMarketplace();
+  return useMutation({
+    mutationFn: ({ appId, deleteData }: { appId: string; deleteData: boolean }) =>
+      uninstallApp(appId, deleteData),
+    onSuccess: refresh,
+  });
+}

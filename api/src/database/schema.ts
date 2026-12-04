@@ -1,0 +1,14 @@
+/** Every table of the core. drizzle-kit generates migrations from these exports. */
+export { accounts } from '../modules/accounts/account.entity';
+export { accountPermissions } from '../modules/accounts/account-permission.entity';
+export { activityEvents } from '../modules/activity/activity-event.entity';
+export { accountDeletionNotices } from '../modules/apps/account-deletion-notice.entity';
+export { apps } from '../modules/apps/app.entity';
+export { appConsents } from '../modules/consents/app-consent.entity';
+export { entityShares } from '../modules/entities/entity-share.entity';
+export { appRepositories } from '../modules/marketplace/app-repository.entity';
+export { installations } from '../modules/marketplace/installation.entity';
+export { oidcRecords } from '../modules/oidc/oidc-record.entity';
+export { oidcSecrets } from '../modules/oidc/oidc-secret.entity';
+export { browserSessions } from '../modules/sessions/browser-session.entity';
+export { storedFiles } from '../modules/storage/stored-file.entity';

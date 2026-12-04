@@ -1,0 +1,63 @@
+import {
+  type AccountWithPermissions,
+  CORE_API_PATHS,
+  type CurrentAccountResponse,
+  RegistrationInputSchema,
+  SignInInputSchema,
+} from '@ismou-workspace/contracts';
+import { validate } from '@ismou-workspace/server-kit';
+import { Hono } from 'hono';
+import type { AccountService } from '../accounts/account.service';
+import type { BrowserSessionService } from './browser-session.service';
+import type { CoreCookies } from './core.cookies';
+
+export interface BrowserSessionRoutesOptions {
+  accountService: AccountService;
+  browserSessions: BrowserSessionService;
+  cookies: CoreCookies;
+}
+
+/** Registration, sign-in and sign-out on the core. */
+export function createBrowserSessionRoutes({
+  accountService,
+  browserSessions,
+  cookies,
+}: BrowserSessionRoutesOptions) {
+  /** The signed-in account with its preferences; both `null` when signed out. */
+  const responseFor = (current: AccountWithPermissions | undefined): CurrentAccountResponse => ({
+    current: current ?? null,
+    preferences: (current && accountService.findPreferences(current.account.id)) ?? null,
+  });
+
+  return new Hono()
+    .post(
+      CORE_API_PATHS.registrations,
+      validate('json', RegistrationInputSchema),
+      async (context) => {
+        const current = await accountService.register(context.req.valid('json'));
+        cookies.session.write(context, browserSessions.start(current.account.id));
+        return context.json(responseFor(current), 201);
+      },
+    )
+
+    .post(CORE_API_PATHS.sessions, validate('json', SignInInputSchema), async (context) => {
+      const current = await accountService.authenticate(context.req.valid('json'));
+      cookies.session.write(context, browserSessions.start(current.account.id));
+      return context.json(responseFor(current));
+    })
+
+    .get(CORE_API_PATHS.currentSession, (context) => {
+      const token = cookies.session.read(context);
+      const accountId = token ? browserSessions.findAccountId(token) : undefined;
+      const current = accountId ? accountService.findWithPermissions(accountId) : undefined;
+      context.header('Cache-Control', 'no-store');
+      return context.json(responseFor(current));
+    })
+
+    .delete(CORE_API_PATHS.currentSession, (context) => {
+      const token = cookies.session.read(context);
+      if (token) browserSessions.revoke(token);
+      cookies.session.clear(context);
+      return context.body(null, 204);
+    });
+}

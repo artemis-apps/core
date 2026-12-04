@@ -1,0 +1,36 @@
+import { useTranslator } from '@ismou-workspace/web-kit';
+import { ScrollIcon, SquaresFourIcon, StorefrontIcon, UsersIcon } from '@phosphor-icons/react';
+import { CORE_WEB_PATHS } from '../../../app.paths';
+import type { CoreNavigationItem } from '../../../shared/frame/core-navigation';
+import { useHasPermission } from '../../../shared/session/use-current-account';
+import { useMessages } from '../../../translations';
+
+/** The Admin sidebar, limited to the pages the signed-in account may open. */
+export function useAdminNavigation(): CoreNavigationItem[] {
+  const translator = useTranslator();
+  const t = useMessages().admin.navigation;
+  const canReadAccounts = useHasPermission('admin:accounts:read');
+  const canReadApps = useHasPermission('admin:apps:read');
+  const canReadLogs = useHasPermission('admin:logs:read');
+
+  const items: CoreNavigationItem[] = [];
+  if (canReadAccounts) {
+    items.push({
+      to: CORE_WEB_PATHS.accounts,
+      label: translator.entity('account', 2),
+      icon: UsersIcon,
+    });
+  }
+  if (canReadApps) {
+    items.push({
+      to: CORE_WEB_PATHS.apps,
+      label: translator.entity('app', 2),
+      icon: SquaresFourIcon,
+    });
+    items.push({ to: CORE_WEB_PATHS.marketplace, label: t.marketplace, icon: StorefrontIcon });
+  }
+  if (canReadLogs) {
+    items.push({ to: CORE_WEB_PATHS.logs, label: t.logs, icon: ScrollIcon });
+  }
+  return items;
+}

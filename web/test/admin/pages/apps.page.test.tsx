@@ -1,0 +1,288 @@
+import { CORE_API_PATHS, type EnrolledApp, fillPath } from '@ismou-workspace/contracts';
+import { stubFetch } from '@ismou-workspace/web-kit/testing';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { CORE_WEB_PATHS } from '../../../src/app.paths';
+import { ADMINISTRATOR, EVENT_TYPE, FILE_TYPE, MEMBER, signedIn } from '../../support/fixtures';
+import { renderRoute } from '../../support/render-route';
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+const CALENDAR: EnrolledApp = {
+  id: 'calendar',
+  url: 'https://calendar.example.com',
+  name: 'Calendar',
+  description: 'Your agenda.',
+  permissions: ['account:read', 'calendar.event:read'],
+  types: [{ ...EVENT_TYPE, version: 1 }],
+  provides: { 'calendar.event': { operations: ['list', 'read'] } },
+  iconUrl: 'https://calendar.example.com/.well-known/ismou/icon.svg',
+  kinds: {},
+  handles: {},
+  listed: true,
+  enrolledAt: '2026-12-02T10:00:00.000Z',
+  pendingUpdate: null,
+};
+
+const NOTES: EnrolledApp = {
+  id: 'notes',
+  url: 'https://notes.example.com',
+  name: 'Notes',
+  description: null,
+  permissions: ['account:read'],
+  types: [],
+  provides: {},
+  iconUrl: 'https://notes.example.com/.well-known/ismou/icon.svg',
+  kinds: {},
+  handles: {},
+  listed: true,
+  enrolledAt: '2026-12-02T10:00:00.000Z',
+  pendingUpdate: null,
+};
+
+/** An editor other apps send people to: out of the app switcher. */
+const OFFICE: EnrolledApp = {
+  id: 'office',
+  url: 'https://office.example.com',
+  name: 'Office',
+  description: null,
+  permissions: ['account:read', 'drive.item:read'],
+  types: [FILE_TYPE],
+  provides: {},
+  kinds: {
+    'drive.item': [
+      { kind: 'document', icon: '/icons/document.svg', template: '/templates/document.docx' },
+      { kind: 'spreadsheet', icon: '/icons/spreadsheet.svg' },
+    ],
+  },
+  handles: { 'drive.item': { open: ['document', 'spreadsheet'] } },
+  listed: false,
+  iconUrl: 'https://office.example.com/.well-known/ismou/icon.svg',
+  enrolledAt: '2026-12-02T10:00:00.000Z',
+  pendingUpdate: null,
+};
+
+const READER = { ...MEMBER, permissions: [...MEMBER.permissions, 'admin:apps:read' as const] };
+
+describe('AppsPage', () => {
+  it('lists the enrolled apps, read-only without admin:apps:write', async () => {
+    stubFetch({
+      ...signedIn(READER),
+      [`GET ${CORE_API_PATHS.apps}`]: () => Response.json({ apps: [CALENDAR, NOTES] }),
+    });
+    renderRoute(CORE_WEB_PATHS.apps);
+
+    const calendar = await screen.findByRole('link', { name: 'Calendar' });
+    expect(calendar.getAttribute('href')).toBe(CALENDAR.url);
+    expect(screen.getByText(/calendar\.example\.com · enrolled/)).toBeDefined();
+    // Its permissions, type permissions labelled by their type, then the types it provides.
+    expect(screen.getAllByText('View profile')).toHaveLength(2);
+    expect(screen.getByText('View events')).toBeDefined();
+    expect(screen.getByTitle('Provided by this application').textContent).toBe('Events');
+    expect(screen.getByRole('link', { name: 'Open Calendar' }).getAttribute('href')).toBe(
+      CALENDAR.url,
+    );
+    fireEvent.contextMenu(calendar);
+    expect(await screen.findByRole('menuitem', { name: 'Open app' })).toBeDefined();
+    expect(screen.queryByRole('menuitem', { name: 'Revoke' })).toBeNull();
+  });
+
+  it('shows the details of an app: permissions, entity types, what it provides', async () => {
+    stubFetch({
+      ...signedIn(READER),
+      [`GET ${CORE_API_PATHS.apps}`]: () => Response.json({ apps: [CALENDAR] }),
+    });
+    renderRoute(CORE_WEB_PATHS.apps);
+
+    fireEvent.contextMenu(await screen.findByRole('link', { name: 'Calendar' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'View details' }));
+
+    const details = await screen.findByRole('dialog', { name: 'Application details' });
+    const can = within(details).getByRole('region', { name: 'It can' });
+    expect(within(can).getByRole('heading', { name: 'Events' })).toBeDefined();
+    expect(within(can).getByText('View events')).toBeDefined();
+    const types = within(details).getByRole('region', { name: 'Entity types' });
+    expect(within(types).getByText('Event')).toBeDefined();
+    expect(within(types).getByText('calendar.event')).toBeDefined();
+    expect(within(types).getByText('version 1')).toBeDefined();
+    const provides = within(details).getByRole('region', { name: 'It provides' });
+    expect(within(provides).getByText('List events')).toBeDefined();
+    // An operation the type leaves untranslated shows by its name.
+    expect(within(provides).getByText('read')).toBeDefined();
+  });
+
+  it('shows the kinds an app supports, what it handles, and that it is not in the app switcher', async () => {
+    stubFetch({
+      ...signedIn(READER),
+      [`GET ${CORE_API_PATHS.apps}`]: () => Response.json({ apps: [CALENDAR, OFFICE] }),
+    });
+    renderRoute(CORE_WEB_PATHS.apps);
+
+    const office = await screen.findByRole('link', { name: 'Office' });
+    expect(screen.getAllByText('Not in the app switcher')).toHaveLength(1);
+    fireEvent.contextMenu(office);
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'View details' }));
+
+    const details = await screen.findByRole('dialog', { name: 'Application details' });
+    expect(within(details).getByText('Not in the app switcher')).toBeDefined();
+    const kinds = within(details).getByRole('region', { name: 'It supports' });
+    expect(within(kinds).getByRole('heading', { name: 'Files' })).toBeDefined();
+    expect(within(kinds).getByText('Document')).toBeDefined();
+    expect(within(kinds).getByText('Spreadsheet')).toBeDefined();
+    // Only documents start from a template.
+    expect(within(kinds).getAllByText('template')).toHaveLength(1);
+    expect([...kinds.querySelectorAll('img')].map((icon) => icon.getAttribute('src'))).toEqual([
+      'https://office.example.com/icons/document.svg',
+      'https://office.example.com/icons/spreadsheet.svg',
+    ]);
+    const handles = within(details).getByRole('region', { name: 'It handles' });
+    expect(within(handles).getByRole('heading', { name: 'Files' })).toBeDefined();
+    expect(within(handles).getByText('Open with Office')).toBeDefined();
+    expect(within(handles).getByText('Document')).toBeDefined();
+    expect(within(handles).getByText('Spreadsheet')).toBeDefined();
+    expect(within(handles).queryByText('template')).toBeNull();
+    // Their icons are those of the kinds.
+    const icons = [...handles.querySelectorAll('img')].map((icon) => icon.getAttribute('src'));
+    expect(icons).toEqual([
+      'https://office.example.com/icons/document.svg',
+      'https://office.example.com/icons/spreadsheet.svg',
+    ]);
+  });
+
+  it('shows the kinds an update would support or handle besides', async () => {
+    const pending: EnrolledApp = {
+      ...OFFICE,
+      pendingUpdate: {
+        ...OFFICE,
+        kinds: {
+          'drive.item': [
+            ...(OFFICE.kinds['drive.item'] ?? []).map((supported) => ({
+              ...supported,
+              template: supported.template ?? '/templates/spreadsheet.xlsx',
+            })),
+            { kind: 'presentation', icon: '/icons/presentation.svg' },
+          ],
+        },
+        handles: { 'drive.item': { ...OFFICE.handles['drive.item'], preview: ['document'] } },
+        receivedAt: '2026-12-03T10:00:00.000Z',
+      },
+    };
+    stubFetch({
+      ...signedIn(ADMINISTRATOR),
+      [`GET ${CORE_API_PATHS.apps}`]: () => Response.json({ apps: [pending] }),
+    });
+    renderRoute(CORE_WEB_PATHS.apps);
+
+    fireEvent.contextMenu(await screen.findByRole('link', { name: 'Office' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Review the update' }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Office asks for more' });
+    // A new kind, and a kind given a template.
+    const kinds = within(dialog).getByRole('region', { name: 'It would also support' });
+    expect(within(kinds).getByText('presentation')).toBeDefined();
+    expect(within(kinds).getByText('Spreadsheet')).toBeDefined();
+    expect(within(kinds).queryByText('Document')).toBeNull();
+    const handles = within(dialog).getByRole('region', { name: 'It would also handle' });
+    expect(within(handles).getByText('Preview with Office')).toBeDefined();
+    expect(within(handles).getByText('Document')).toBeDefined();
+    expect(within(handles).queryByText('Open with Office')).toBeNull();
+    expect(handles.querySelector('img')?.getAttribute('src')).toBe(
+      'https://office.example.com/icons/document.svg',
+    );
+  });
+
+  it('filters the apps with the topbar search', async () => {
+    stubFetch({
+      ...signedIn(ADMINISTRATOR),
+      [`GET ${CORE_API_PATHS.apps}`]: () => Response.json({ apps: [CALENDAR, NOTES] }),
+    });
+    renderRoute(CORE_WEB_PATHS.apps);
+    expect(await screen.findByRole('link', { name: 'Notes' })).toBeDefined();
+
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search applications' }), {
+      target: { value: 'agenda' },
+    });
+
+    expect(screen.getByRole('link', { name: 'Calendar' })).toBeDefined();
+    expect(screen.queryByRole('link', { name: 'Notes' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Open Calendar' })).toBeDefined();
+  });
+
+  it('shows a pending update, for an administrator to approve', async () => {
+    const pending: EnrolledApp = {
+      ...CALENDAR,
+      pendingUpdate: {
+        name: 'Calendar',
+        description: null,
+        url: CALENDAR.url,
+        permissions: [...CALENDAR.permissions, 'calendar.event:write'],
+        types: [EVENT_TYPE],
+        provides: { 'calendar.event': { operations: ['list', 'read', 'create'] } },
+        kinds: {},
+        handles: {},
+        listed: true,
+        receivedAt: '2026-12-03T10:00:00.000Z',
+      },
+    };
+    const fetchMock = stubFetch({
+      ...signedIn(ADMINISTRATOR),
+      [`GET ${CORE_API_PATHS.apps}`]: () => Response.json({ apps: [pending] }),
+      [`POST ${fillPath(CORE_API_PATHS.appPendingUpdate, { appId: 'calendar' })}`]: () =>
+        Response.json({ ...CALENDAR, permissions: pending.pendingUpdate?.permissions }),
+    });
+    renderRoute(CORE_WEB_PATHS.apps);
+
+    expect(await screen.findByText('Update to approve')).toBeDefined();
+    fireEvent.contextMenu(screen.getByRole('link', { name: 'Calendar' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Review the update' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Calendar asks for more' });
+    // Only what it adds: one permission, a newer type, one operation.
+    const permissions = within(dialog).getByRole('region', { name: 'It would also be able to' });
+    expect(within(permissions).getByText('Edit events')).toBeDefined();
+    expect(within(permissions).queryByText('View events')).toBeNull();
+    const types = within(dialog).getByRole('region', { name: 'New or newer entity types' });
+    expect(within(types).getByText('version 2')).toBeDefined();
+    const provides = within(dialog).getByRole('region', { name: 'It would also provide' });
+    expect(within(provides).getByText('Create events')).toBeDefined();
+    expect(within(provides).queryByText('List events')).toBeNull();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Approve' }));
+
+    await waitFor(() =>
+      expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(true),
+    );
+  });
+
+  it('revokes an app, deleting its files only when asked', async () => {
+    const fetchMock = stubFetch({
+      ...signedIn(ADMINISTRATOR),
+      [`GET ${CORE_API_PATHS.apps}`]: () => Response.json({ apps: [CALENDAR] }),
+      [`DELETE ${fillPath(CORE_API_PATHS.app, { appId: 'calendar' })}`]: () =>
+        new Response(null, { status: 204 }),
+    });
+    renderRoute(CORE_WEB_PATHS.apps);
+
+    fireEvent.contextMenu(await screen.findByRole('link', { name: 'Calendar' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Revoke' }));
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Also delete its files' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Revoke' }));
+
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(
+          ([url, init]) => init?.method === 'DELETE' && String(url).endsWith('?deleteFiles=true'),
+        ),
+      ).toBe(true),
+    );
+  });
+
+  it('is restricted to holders of admin:apps:read', async () => {
+    const fetchMock = stubFetch(signedIn(MEMBER));
+    renderRoute(CORE_WEB_PATHS.apps);
+
+    expect(await screen.findByText('Only an administrator can view applications.')).toBeDefined();
+    expect(fetchMock.mock.calls.some(([url]) => String(url) === CORE_API_PATHS.apps)).toBe(false);
+  });
+});

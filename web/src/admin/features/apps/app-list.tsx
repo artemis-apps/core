@@ -1,0 +1,236 @@
+import type { EnrolledApp } from '@ismou-workspace/contracts';
+import { useLocale } from '@ismou-workspace/translations/react';
+import {
+  Badge,
+  Button,
+  EmptyState,
+  EntityMenu,
+  type EntityMenuAction,
+  EntityMenuButton,
+  ErrorAlert,
+  Identity,
+  RowAction,
+  RowCell,
+  RowColumns,
+  RowListSkeleton,
+  SectionLabel,
+  SortableRowList,
+  SortableRowListItem,
+  Stack,
+  Text,
+  TextLink,
+  toast,
+} from '@ismou-workspace/ui';
+import { useTranslator } from '@ismou-workspace/web-kit';
+import {
+  ArrowSquareOutIcon,
+  ArrowsClockwiseIcon,
+  CopyIcon,
+  InfoIcon,
+  PlugsIcon,
+} from '@phosphor-icons/react';
+import { useMemo, useState } from 'react';
+import { appAddress } from '../../../shared/apps/app-address';
+import { usePageSearch } from '../../../shared/search/use-page-search';
+import { useHasPermission } from '../../../shared/session/use-current-account';
+import { useMessages } from '../../../translations';
+import { matchesSearch } from '../search/matches-search';
+import { NoSearchResults } from '../search/no-search-results';
+import { AppCapabilityBadges } from './app-capabilities';
+import { AppDetailsSheet } from './app-details-sheet';
+import { AppUpdateDialog } from './app-update-dialog';
+import { EnrolledAppIcon } from './enrolled-app-icon';
+import { RevokeAppDialog } from './revoke-app-dialog';
+import { useEnrolledApps, useReorderApps } from './use-enrolled-apps';
+
+/** What the topbar search looks into. */
+function appSearchFields(app: EnrolledApp): string[] {
+  return [app.name, app.description ?? '', appAddress(app.url)];
+}
+
+interface AppRowProps {
+  app: EnrolledApp;
+  canRevoke: boolean;
+  /** Formats the day the app was enrolled, in the language spoken. */
+  enrolledOn: Intl.DateTimeFormat;
+}
+
+function AppRow({ app, canRevoke, enrolledOn }: AppRowProps) {
+  const messages = useMessages();
+  const t = messages.admin.apps;
+  const [revoking, setRevoking] = useState(false);
+  const [reviewingUpdate, setReviewingUpdate] = useState(false);
+  const [viewingDetails, setViewingDetails] = useState(false);
+  const host = appAddress(app.url);
+  const { pendingUpdate } = app;
+  const actions: EntityMenuAction[] = [
+    ...(canRevoke && pendingUpdate
+      ? [
+          {
+            id: 'review-update',
+            label: t.update.review,
+            icon: <ArrowsClockwiseIcon />,
+            onSelect: () => setReviewingUpdate(true),
+          },
+        ]
+      : []),
+    {
+      id: 'details',
+      label: t.details.open,
+      icon: <InfoIcon />,
+      onSelect: () => setViewingDetails(true),
+    },
+    {
+      id: 'open',
+      label: t.open,
+      icon: <ArrowSquareOutIcon />,
+      onSelect: () => window.open(app.url, '_blank', 'noopener,noreferrer'),
+    },
+    {
+      id: 'copy-address',
+      label: t.copyAddress,
+      icon: <CopyIcon />,
+      onSelect: () => void navigator.clipboard.writeText(app.url),
+    },
+    ...(canRevoke
+      ? [
+          {
+            id: 'revoke',
+            label: t.revoke,
+            icon: <PlugsIcon />,
+            destructive: true,
+            onSelect: () => setRevoking(true),
+          },
+        ]
+      : []),
+  ];
+
+  return (
+    <EntityMenu label={t.actionsFor(app.name)} actions={actions}>
+      <SortableRowListItem id={app.id}>
+        <RowColumns>
+          <RowCell size="identity">
+            <Identity
+              media={<EnrolledAppIcon appUrl={app.url} name={app.name} />}
+              title={
+                <TextLink href={app.url} external>
+                  <span className="truncate">{app.name}</span>
+                </TextLink>
+              }
+              description={
+                <span title={app.url}>
+                  {t.enrolled(host, enrolledOn.format(new Date(app.enrolledAt)))}
+                </span>
+              }
+            />
+          </RowCell>
+          <RowCell>
+            {app.description && (
+              <Text muted className="line-clamp-1">
+                {app.description}
+              </Text>
+            )}
+            <AppCapabilityBadges app={app} />
+          </RowCell>
+          {!app.listed && (
+            <RowCell>
+              <Badge variant="subtle">{messages.admin.capabilities.unlisted}</Badge>
+            </RowCell>
+          )}
+          {pendingUpdate && (
+            <RowCell>
+              <Badge variant="warning">{t.update.pending}</Badge>
+            </RowCell>
+          )}
+        </RowColumns>
+        <RowAction>
+          <Button asChild variant="ghost" size="sm">
+            <a
+              href={app.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={t.openNamed(app.name)}
+            >
+              <ArrowSquareOutIcon />
+              {messages.common.open}
+            </a>
+          </Button>
+          <EntityMenuButton />
+        </RowAction>
+        <AppDetailsSheet app={app} open={viewingDetails} onOpenChange={setViewingDetails} />
+        {canRevoke && <RevokeAppDialog app={app} open={revoking} onOpenChange={setRevoking} />}
+        {canRevoke && pendingUpdate && (
+          <AppUpdateDialog
+            app={{ ...app, pendingUpdate }}
+            open={reviewingUpdate}
+            onOpenChange={setReviewingUpdate}
+          />
+        )}
+      </SortableRowListItem>
+    </EntityMenu>
+  );
+}
+
+/**
+ * Every enrolled app with what it may do, filtered by the topbar search. Administrators put them
+ * in order by their handles: the app switcher lists them the same way.
+ */
+export function AppList() {
+  const translator = useTranslator();
+  const t = useMessages().admin.apps;
+  const locale = useLocale();
+  const enrolledOn = useMemo(
+    () => new Intl.DateTimeFormat(locale, { dateStyle: 'medium' }),
+    [locale],
+  );
+  const apps = useEnrolledApps();
+  const { query } = usePageSearch();
+  const canManage = useHasPermission('admin:apps:write');
+  const reorder = useReorderApps();
+
+  if (apps.isPending) {
+    return <RowListSkeleton label={t.loading} rows={3} media="square" badges={2} />;
+  }
+
+  if (apps.isError) return <ErrorAlert title={t.failed} error={apps.error} />;
+
+  const all = apps.data.apps;
+  if (all.length === 0) {
+    return (
+      <EmptyState
+        variant="plain"
+        title={t.empty.title}
+        description={canManage ? t.empty.canManage : t.empty.cannotManage}
+      />
+    );
+  }
+
+  const shown = all.filter((app) => matchesSearch(query, appSearchFields(app)));
+  if (shown.length === 0) return <NoSearchResults title={t.noMatch} />;
+
+  const filtered = shown.length !== all.length;
+  const labels = Object.fromEntries(all.map((app) => [app.id, app.name]));
+
+  return (
+    <Stack asChild gap="sm">
+      <section aria-label={translator.entity('app', 2)}>
+        <SectionLabel>{t.count(shown.length, all.length)}</SectionLabel>
+        <SortableRowList
+          ids={shown.map((app) => app.id)}
+          labels={labels}
+          // A filtered list hides where the others are: the order is set on the whole list.
+          disabled={!canManage || filtered}
+          onReorder={(appIds) =>
+            reorder.mutate(appIds, {
+              onError: (error) => toast.error(t.reorderFailed, { description: error.message }),
+            })
+          }
+        >
+          {shown.map((app) => (
+            <AppRow key={app.id} app={app} canRevoke={canManage} enrolledOn={enrolledOn} />
+          ))}
+        </SortableRowList>
+      </section>
+    </Stack>
+  );
+}

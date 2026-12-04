@@ -1,0 +1,109 @@
+import type { EntityRef } from '@ismou-workspace/contracts';
+import { and, asc, eq, inArray } from 'drizzle-orm';
+import type { CoreDatabase } from '../../database/core-database';
+import { entityShares } from './entity-share.entity';
+
+/** One account's share of one entity. */
+export interface EntityShareRecord {
+  entity: EntityRef;
+  accountId: string;
+  /** Complete: everything they build on is included. */
+  permissions: string[];
+  /** `null` once that account no longer exists. */
+  grantedBy: string | null;
+  grantedAt: Date;
+}
+
+type EntityShareRow = typeof entityShares.$inferSelect;
+
+const toRecord = (row: EntityShareRow): EntityShareRecord => ({
+  entity: { type: row.type, providerId: row.providerId, ownerId: row.ownerId, id: row.entityId },
+  accountId: row.accountId,
+  permissions: row.permissions,
+  grantedBy: row.grantedBy,
+  grantedAt: row.grantedAt,
+});
+
+const onEntity = ({ type, providerId, ownerId, id }: EntityRef) =>
+  and(
+    eq(entityShares.type, type),
+    eq(entityShares.providerId, providerId),
+    eq(entityShares.ownerId, ownerId),
+    eq(entityShares.entityId, id),
+  );
+
+export function createEntityShareRepository(database: CoreDatabase) {
+  return {
+    find(entity: EntityRef, accountId: string): EntityShareRecord | undefined {
+      const row = database
+        .select()
+        .from(entityShares)
+        .where(and(onEntity(entity), eq(entityShares.accountId, accountId)))
+        .get();
+      return row && toRecord(row);
+    },
+
+    /** The shares of one entity, oldest first. */
+    listForEntity(entity: EntityRef): EntityShareRecord[] {
+      return database
+        .select()
+        .from(entityShares)
+        .where(onEntity(entity))
+        .orderBy(asc(entityShares.grantedAt), asc(entityShares.accountId))
+        .all()
+        .map(toRecord);
+    },
+
+    /** The shares an account holds on entities of these types. */
+    listForAccount(accountId: string, types: readonly string[]): EntityShareRecord[] {
+      if (!types.length) return [];
+      return database
+        .select()
+        .from(entityShares)
+        .where(and(eq(entityShares.accountId, accountId), inArray(entityShares.type, [...types])))
+        .orderBy(asc(entityShares.grantedAt), asc(entityShares.entityId))
+        .all()
+        .map(toRecord);
+    },
+
+    /** Grants a share, or replaces its permissions (and who granted them, when). */
+    replace({ entity, accountId, permissions, grantedBy, grantedAt }: EntityShareRecord) {
+      const changes = { permissions, grantedBy, grantedAt };
+      database
+        .insert(entityShares)
+        .values({
+          type: entity.type,
+          providerId: entity.providerId,
+          ownerId: entity.ownerId,
+          entityId: entity.id,
+          accountId,
+          ...changes,
+        })
+        .onConflictDoUpdate({
+          target: [
+            entityShares.type,
+            entityShares.providerId,
+            entityShares.ownerId,
+            entityShares.entityId,
+            entityShares.accountId,
+          ],
+          set: changes,
+        })
+        .run();
+    },
+
+    delete(entity: EntityRef, accountId: string) {
+      database
+        .delete(entityShares)
+        .where(and(onEntity(entity), eq(entityShares.accountId, accountId)))
+        .run();
+    },
+
+    /** Drops every share of an entity: it is gone. */
+    deleteForEntity(entity: EntityRef) {
+      database.delete(entityShares).where(onEntity(entity)).run();
+    },
+  };
+}
+
+export type EntityShareRepository = ReturnType<typeof createEntityShareRepository>;
