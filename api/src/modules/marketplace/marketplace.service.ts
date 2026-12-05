@@ -155,31 +155,43 @@ export function createMarketplaceService({
   /** This core's answer to `addressingProbe`: whoever echoes it is this core. */
   const probe = randomBytes(16).toString('hex');
 
-  /** Refuses subdomains that don't reach this core: a missing DNS record, certificate or route. */
-  async function checkSubdomains() {
+  /** Whether `url` reaches this core: it answers this core's probe there. */
+  async function reachesCore(url: string): Promise<string | null> {
+    try {
+      const response = await publicFetch(`${url}${MARKETPLACE_API_PATHS.addressingProbe}`, {
+        signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
+        redirect: 'manual',
+      });
+      if (!response.ok) return `HTTP ${response.status}`;
+      const parsed = AddressingProbeSchema.safeParse(await response.json().catch(() => null));
+      return parsed.success && parsed.data.probe === probe ? null : 'another server answered';
+    } catch (error) {
+      return messageOf(error);
+    }
+  }
+
+  /**
+   * Refuses subdomains that don't reach this core: those of `appIds` (the apps to move there),
+   * each needing a DNS record and a certificate in the proxy, a wildcard or one by one.
+   */
+  async function checkSubdomains(appIds: readonly string[]) {
     if (!supportsSubdomainApps(coreUrl)) {
       throw new HTTPException(400, {
         message: 'The core lives at an IP address: its apps can only live under a path.',
       });
     }
-    const host = `ismou-check-${randomBytes(4).toString('hex')}`;
-    const url = `${installedAppUrl(coreUrl, host, 'subdomain')}${MARKETPLACE_API_PATHS.addressingProbe}`;
-    let answer: unknown;
-    try {
-      const response = await publicFetch(url, {
-        signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
-        redirect: 'manual',
-      });
-      answer = response.ok ? await response.json() : `HTTP ${response.status}`;
-    } catch (error) {
-      answer = messageOf(error);
-    }
-    const parsed = AddressingProbeSchema.safeParse(answer);
-    if (!parsed.success || parsed.data.probe !== probe) {
+    const urls = appIds.map((appId) => installedAppUrl(coreUrl, appId, 'subdomain'));
+    const failures = (
+      await Promise.all(
+        urls.map(async (url) => {
+          const failure = await reachesCore(url);
+          return failure ? `${new URL(url).host} (${failure})` : null;
+        }),
+      )
+    ).filter((failure) => failure !== null);
+    if (failures.length) {
       throw new HTTPException(400, {
-        message: `${new URL(url).host} does not reach this Ismou (${
-          typeof answer === 'string' ? answer : 'another server answered'
-        }): add a wildcard DNS record and certificate for *.${new URL(coreUrl).host}, passed to Ismou by your proxy.`,
+        message: `Not reaching this Ismou: ${failures.join(', ')}. Give Ismou these addresses in your proxy, with their certificates (in Coolify: its domains), and a DNS record each (or *.${new URL(coreUrl).hostname}): ${urls.join(', ')}.`,
       });
     }
   }
@@ -418,6 +430,7 @@ export function createMarketplaceService({
           message: `An app with the id \`${appPackage.id}\` is enrolled already: revoke it first.`,
         });
       }
+      if (settings.appAddressing() === 'subdomain') await checkSubdomains([appPackage.id]);
       const record = installations.create({
         appId: appPackage.id,
         repositoryId,
@@ -521,7 +534,9 @@ export function createMarketplaceService({
     async setAddressing(mode: AppAddressingMode, changedBy: string): Promise<AppAddressing> {
       if (mode !== settings.appAddressing()) {
         for (const { appId } of installations.list()) checkIdle(appId);
-        if (mode === 'subdomain') await checkSubdomains();
+        if (mode === 'subdomain') {
+          await checkSubdomains(installations.list().map(({ appId }) => appId));
+        }
         settings.setAppAddressing(mode, changedBy);
         recordActivity({
           action: 'admin:marketplace-updated',
@@ -552,14 +567,10 @@ export function createMarketplaceService({
       const coreHost = new URL(coreUrl).host;
       const installed = (appId: string | undefined) =>
         appId && installations.find(appId) ? appId : undefined;
+      if (url.pathname === MARKETPLACE_API_PATHS.addressingProbe) return undefined;
       if (url.host !== coreHost && url.host.endsWith(`.${coreHost}`)) {
         const appId = installed(url.host.slice(0, -coreHost.length - 1));
-        // Another subdomain is no app: only the check of subdomains is answered there.
-        if (!appId) {
-          return url.pathname === MARKETPLACE_API_PATHS.addressingProbe
-            ? undefined
-            : { missing: true };
-        }
+        if (!appId) return { missing: true };
         if (mode === 'subdomain') return { appId, path: `${url.pathname}${url.search}` };
         return { redirect: `${appUrlOf(appId, 'path')}${url.pathname}${url.search}` };
       }

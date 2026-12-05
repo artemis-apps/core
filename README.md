@@ -14,7 +14,15 @@ docker run -d -p 8080:8080 -v ismou:/data -e PUBLIC_URL=https://ismou.example.co
 
 Put a TLS proxy (Caddy, Traefik, Coolify…) in front of port 8080, open it and register: the first account administers the platform. Admin › Marketplace lists Ismou's own applications: install those you want, and add other repositories you trust. Ismou downloads each one, runs it under its own address (`https://ismou.example.com/apps/<id>`) and enrolls it.
 
-**Applications on subdomains.** Each application can rather live on a subdomain (`https://contacts.ismou.example.com`): an origin of its own, safer. Point a wildcard DNS record (`*.ismou.example.com`) at the server, give the proxy a wildcard certificate (a DNS challenge) and pass every host to port 8080, then switch in Admin › Marketplace › Where installed apps live. Ismou checks that a subdomain reaches it before moving anything. With Caddy:
+**Applications on subdomains.** Each application can rather live on a subdomain, named after its id (`https://contacts.ismou.example.com`): an origin of its own, safer. Each installed app's subdomain needs a DNS record pointing at the server (one each, or a wildcard `*.ismou.example.com`) and a route to port 8080 with its certificate in the proxy; then switch in Admin › Marketplace › Where installed apps live. Ismou checks that every installed app's subdomain reaches it before moving anything, and that a new app's does before installing it.
+
+With Coolify, no wildcard certificate needed: list the subdomains in the core's Domains, next to its own, and Coolify gets a certificate for each:
+
+```
+https://ismou.example.com,https://calendar.ismou.example.com,https://contacts.ismou.example.com,https://drive.ismou.example.com,https://google.ismou.example.com,https://office.ismou.example.com
+```
+
+With Caddy and a wildcard certificate (a DNS challenge):
 
 ```
 ismou.example.com, *.ismou.example.com {

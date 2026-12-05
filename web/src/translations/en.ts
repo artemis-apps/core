@@ -321,7 +321,7 @@ export const en = {
       addressing: {
         title: 'Where installed apps live',
         description:
-          'Under a path of Ismou’s address, or each on a subdomain of it: an origin of its own, safer, which needs a wildcard DNS record and certificate. Apps enrolled from elsewhere keep their own address.',
+          'Under a path of Ismou’s address, or each on a subdomain of it: an origin of its own, safer, which needs a DNS record and certificate per app (or a wildcard). Apps enrolled from elsewhere keep their own address.',
         label: 'Address',
         modes: { path: 'Under a path', subdomain: 'On subdomains' },
         example: (url: string) => `For example ${url}`,
@@ -332,7 +332,7 @@ export const en = {
         confirm: {
           title: (mode: string) => `Move the apps: ${mode.toLowerCase()}?`,
           toSubdomains: (url: string) =>
-            `Each app moves to a subdomain of Ismou (${url}). Ismou first checks that a random subdomain reaches it: add a wildcard DNS record and certificate (*.) for its address, passed to Ismou by your proxy.`,
+            `Each app moves to a subdomain of Ismou (${url}). Ismou first checks that each app’s subdomain reaches it: give your proxy these addresses with their certificates (in Coolify, add them to Ismou’s domains), and a DNS record for each, or a wildcard one.`,
           toPaths: (url: string) =>
             `Each app moves back under a path of Ismou’s address (${url}). Its subdomain redirects there while the DNS record stays.`,
           restart:

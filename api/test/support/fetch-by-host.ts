@@ -2,7 +2,7 @@ import { request } from 'node:http';
 
 /**
  * Fetches `url` from the server listening on its port at 127.0.0.1, naming its host: reaches
- * subdomains of `localhost` without DNS, as a wildcard record would. Redirects are not followed.
+ * subdomains of `localhost` without DNS, as their records would. Redirects are not followed.
  */
 export function fetchByHost(url: string): Promise<Response> {
   const target = new URL(url);

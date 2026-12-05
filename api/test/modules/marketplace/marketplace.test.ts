@@ -106,11 +106,11 @@ let appsFolder: string;
 /** What the repository publishes: its package, and its files. */
 let published: { package?: AppPackageInput; files: Map<string, Uint8Array> };
 
-/** Whether subdomains of the core reach it (a wildcard DNS record, certificate and route). */
-let subdomainsReach = true;
+/** The subdomains of the core that don't reach it (no DNS record, certificate or route). */
+const unreachable = new Set<string>();
 
 async function start({ runsApps = true, localhost = false } = {}) {
-  subdomainsReach = true;
+  unreachable.clear();
   fake = createFakeSupervisor();
   appsFolder = await mkdtemp(join(tmpdir(), 'ismou-workspace-'));
   const bundle = await createBundle('1.0.0');
@@ -133,7 +133,8 @@ async function start({ runsApps = true, localhost = false } = {}) {
     repositoryFetch: async (input) => {
       const { url } = new Request(input);
       if (new URL(url).hostname.endsWith('.localhost')) {
-        if (!subdomainsReach) throw new TypeError(`getaddrinfo ENOTFOUND ${new URL(url).hostname}`);
+        const { hostname } = new URL(url);
+        if (unreachable.has(hostname)) throw new TypeError(`getaddrinfo ENOTFOUND ${hostname}`);
         return fetchByHost(url);
       }
       if (url === PACKAGE_URL && published.package) return Response.json(published.package);
@@ -410,15 +411,40 @@ describe('where installed apps live', { timeout: 30_000 }, () => {
     expect(back.headers.get('location')).toBe(`${core.url}/apps/notes/cookies`);
   });
 
-  it('stays where it is when subdomains do not reach the core', async () => {
+  it('stays where it is when the subdomain of an app does not reach the core', async () => {
     await installNotes();
-    subdomainsReach = false;
+    unreachable.add('notes.localhost');
 
     const response = await setAddressing('subdomain');
 
     expect(response.status).toBe(400);
-    expect(await response.text()).toContain('ENOTFOUND');
+    const message = await response.text();
+    expect(message).toContain(`${new URL(subdomainUrl()).host} (getaddrinfo ENOTFOUND`);
+    expect(message).toContain(subdomainUrl());
     await settled({ state: 'running', enrolled: true, url: `${core.url}/apps/notes` });
+  });
+
+  it('needs only the subdomains of its apps, no wildcard', async () => {
+    await installNotes();
+    unreachable.add('other.localhost');
+
+    expect((await setAddressing('subdomain')).status).toBe(200);
+    await settled({ state: 'running', enrolled: true, url: subdomainUrl() });
+  });
+
+  it('installs an app on subdomains once its subdomain reaches the core', async () => {
+    expect((await setAddressing('subdomain')).status).toBe(200);
+    const repository = await addRepository();
+    unreachable.add('notes.localhost');
+
+    const refused = await install(repository.id);
+    expect(refused.status).toBe(400);
+    expect(await refused.text()).toContain('notes.localhost');
+    expect(await listInstallations()).toEqual([]);
+
+    unreachable.clear();
+    expect((await install(repository.id)).status).toBe(202);
+    await settled({ state: 'running', enrolled: true, url: subdomainUrl() });
   });
 
   it('is switched by administrators of apps only', async () => {

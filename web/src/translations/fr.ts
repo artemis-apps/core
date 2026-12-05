@@ -319,7 +319,7 @@ export const fr: Translation<CoreMessages> = {
       addressing: {
         title: 'Adresse des applications installées',
         description:
-          'Sous un chemin de l’adresse d’Ismou, ou chacune sur un sous-domaine : une origine à elle, plus sûre, qui demande un enregistrement DNS et un certificat génériques. Les applications inscrites depuis ailleurs gardent leur adresse.',
+          'Sous un chemin de l’adresse d’Ismou, ou chacune sur un sous-domaine : une origine à elle, plus sûre, qui demande un enregistrement DNS et un certificat par application (ou génériques). Les applications inscrites depuis ailleurs gardent leur adresse.',
         label: 'Adresse',
         modes: { path: 'Sous un chemin', subdomain: 'Sur des sous-domaines' },
         example: (url: string) => `Par exemple ${url}`,
@@ -330,7 +330,7 @@ export const fr: Translation<CoreMessages> = {
         confirm: {
           title: (mode: string) => `Déplacer les applications : ${mode.toLowerCase()} ?`,
           toSubdomains: (url: string) =>
-            `Chaque application passe sur un sous-domaine d’Ismou (${url}). Ismou vérifie d’abord qu’un sous-domaine au hasard l’atteint : ajoutez un enregistrement DNS et un certificat génériques (*.) pour son adresse, transmis à Ismou par votre proxy.`,
+            `Chaque application passe sur un sous-domaine d’Ismou (${url}). Ismou vérifie d’abord que le sous-domaine de chaque application l’atteint : donnez ces adresses à votre proxy avec leurs certificats (dans Coolify, ajoutez-les aux domaines d’Ismou), et un enregistrement DNS pour chacune, ou un générique.`,
           toPaths: (url: string) =>
             `Chaque application revient sous un chemin de l’adresse d’Ismou (${url}). Son sous-domaine y redirige tant que l’enregistrement DNS reste.`,
           restart:
