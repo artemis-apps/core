@@ -32,6 +32,8 @@ export interface AppServiceOptions {
   securityEvents: Pick<SecurityEventService, 'deliver'>;
   /** Drops every grant and token issued to an app (its client id), so it signs in again. */
   revokeClient: (appId: string) => void;
+  /** Native clients share the namespace of client ids: no app takes one of their ids. */
+  isNativeClient: (clientId: string) => boolean;
   /** The consents accounts gave apps: they never outlast the app, nor exceed its manifest. */
   consents: Pick<AppConsentRepository, 'deleteByApp' | 'deletePermissionsOutside'>;
   /** Deletes the files an app stored on the core. */
@@ -136,6 +138,7 @@ export function createAppService({
   appGateway,
   securityEvents,
   revokeClient,
+  isNativeClient,
   consents,
   deleteAppFiles,
   recordActivity,
@@ -220,6 +223,9 @@ export function createAppService({
       }
     } else {
       manifest = request.manifest;
+    }
+    if (isNativeClient(manifest.id)) {
+      throw new HTTPException(409, { message: `A native client is enrolled as ${manifest.id}.` });
     }
     checkAddress(manifest);
     checkTypes(manifest);
@@ -367,13 +373,14 @@ export function createAppService({
     },
 
     /**
-     * Revokes an app: its client, its consents (with it, in the database) and its tokens go; the
+     * Revokes an app: its client, its consents and its tokens go; the
      * app is told, and its stored files go too when `deleteFiles`.
      */
     revoke(appId: string, revokedBy: string, deleteFiles: boolean) {
       const { app } = getRegistered(appId);
       apps.delete(appId);
       revokeClient(appId);
+      consents.deleteByApp(appId);
       if (deleteFiles) deleteAppFiles(appId);
       securityEvents.deliver(app, SECURITY_EVENTS.appRevoked, appId).catch((error: unknown) => {
         // It finds out at its next request to the core (`invalid_client`).

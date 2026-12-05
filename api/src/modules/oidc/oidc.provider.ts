@@ -11,6 +11,8 @@ import {
   ENTITY_GRANT,
   fillPath,
   formatScope,
+  type NativeClientManifest,
+  OFFLINE_ACCESS_SCOPE,
   OPENID_SCOPE,
 } from '@ismou-workspace/contracts';
 import { randomToken } from '@ismou-workspace/server-kit';
@@ -20,6 +22,7 @@ import Provider, { type AdapterPayload, errors, type KoaContextWithOIDC } from '
 import type { AccountService } from '../accounts/account.service';
 import type { RegisteredApp } from '../apps/app.repository';
 import type { AppService } from '../apps/app.service';
+import type { NativeClientService } from '../native-clients/native-client.service';
 import type { BrowserSessionService } from '../sessions/browser-session.service';
 import type { CoreCookies } from '../sessions/core.cookies';
 import { createOidcAdapterFactory } from './oidc.adapter';
@@ -38,6 +41,11 @@ const INTERACTION_TTL_MS = 10 * MINUTE_MS;
 const REFRESH_TOKEN_TTL_MS = 30 * DAY_MS;
 const OIDC_SESSION_TTL_MS = 7 * DAY_MS;
 const GRANT_TTL_MS = 30 * DAY_MS;
+/**
+ * A device stays signed in for a year at most: its refresh token slides with each rotation, the
+ * grant it rests on does not.
+ */
+const NATIVE_GRANT_TTL_MS = 365 * DAY_MS;
 
 export interface OidcProviderOptions {
   issuer: string;
@@ -48,6 +56,7 @@ export interface OidcProviderOptions {
   signer: Pick<TokenSigner, 'jwks'>;
   accountService: AccountService;
   appService: Pick<AppService, 'find'>;
+  nativeClients: Pick<NativeClientService, 'find'>;
   browserSessions: BrowserSessionService;
   cookies: CoreCookies;
   /** Outbound HTTP to apps (back-channel logout). */
@@ -77,6 +86,26 @@ export function clientMetadataOf({ app, manifest }: RegisteredApp): AdapterPaylo
     backchannel_logout_session_required: true,
     // Permissions are scopes of the core's API (a resource server): see `coreApiResource`.
     scope: OPENID_SCOPE,
+  };
+}
+
+/**
+ * A native client (an app installed on a device), described as OAuth client metadata: a public
+ * client (RFC 8252) sent back to private-use URIs, keeping a refresh token past the browser
+ * session (`offline_access`). No client credentials, no entity grant, no back-channel logout:
+ * removing the account from the device revokes its tokens (RFC 7009).
+ */
+export function nativeClientMetadataOf(manifest: NativeClientManifest): AdapterPayload {
+  return {
+    client_id: manifest.id,
+    client_name: manifest.name,
+    application_type: 'native',
+    redirect_uris: manifest.redirectUris,
+    grant_types: ['authorization_code', 'refresh_token'],
+    response_types: ['code'],
+    token_endpoint_auth_method: 'none',
+    require_pushed_authorization_requests: true,
+    scope: formatScope([OPENID_SCOPE, OFFLINE_ACCESS_SCOPE]),
   };
 }
 
@@ -111,17 +140,25 @@ export function createOidcProvider({
   signer,
   accountService,
   appService,
+  nativeClients,
   browserSessions,
   cookies,
   fetch,
 }: OidcProviderOptions) {
   const apiResource = coreApiResource(coreUrl);
+  /** What a client may ever be granted: its manifest's permissions (in force). */
+  const permissionsOf = (clientId: string) =>
+    appService.find(clientId)?.manifest.permissions ??
+    nativeClients.find(clientId)?.manifest.permissions ??
+    [];
   const provider = new Provider(issuer, {
     adapter: createOidcAdapterFactory({
       records,
       findClient: (clientId) => {
         const registered = appService.find(clientId);
-        return registered && clientMetadataOf(registered);
+        if (registered) return clientMetadataOf(registered);
+        const native = nativeClients.find(clientId);
+        return native && nativeClientMetadataOf(native.manifest);
       },
     }),
     jwks: signer.jwks,
@@ -153,11 +190,13 @@ export function createOidcProvider({
           }) satisfies AccountClaims,
       };
     },
-    scopes: [OPENID_SCOPE],
+    // `offline_access` is granted to native clients only (their client `scope`).
+    scopes: [OPENID_SCOPE, OFFLINE_ACCESS_SCOPE],
     claims: { [OPENID_SCOPE]: ['sub', ...ACCOUNT_CLAIM_NAMES] },
     conformIdTokenClaims: false,
     responseTypes: ['code'],
-    clientAuthMethods: ['private_key_jwt'],
+    // Apps authenticate with their key; native clients are public (PKCE binds their codes).
+    clientAuthMethods: ['private_key_jwt', 'none'],
     enabledJWA: { clientAuthSigningAlgValues: [APP_KEY_ALGORITHM] },
     pkce: { required: () => true },
     issueRefreshToken: async (_context, client) => client.grantTypeAllowed('refresh_token'),
@@ -183,12 +222,10 @@ export function createOidcProvider({
         defaultResource: () => apiResource,
         // The ID token's `openid` aside, every token is for the core's API.
         useGrantedResource: () => true,
-        // What an app may ever be granted: its manifest's permissions (in force).
         getResourceServerInfo(_context, indicator, client) {
           if (indicator !== apiResource) throw new errors.InvalidTarget();
-          const registered = appService.find(client.clientId);
           return {
-            scope: formatScope(registered?.manifest.permissions ?? []),
+            scope: formatScope(permissionsOf(client.clientId)),
             accessTokenFormat: 'opaque',
             accessTokenTTL: ACCESS_TOKEN_TTL_MS / 1000,
           };
@@ -237,7 +274,10 @@ form.append(confirm); form.submit();</script>`),
       PushedAuthorizationRequest: PUSHED_AUTHORIZATION_REQUEST_TTL_MS / 1000,
       RefreshToken: REFRESH_TOKEN_TTL_MS / 1000,
       Session: OIDC_SESSION_TTL_MS / 1000,
-      Grant: GRANT_TTL_MS / 1000,
+      Grant: (_context, grant) =>
+        (grant.clientId && nativeClients.find(grant.clientId)
+          ? NATIVE_GRANT_TTL_MS
+          : GRANT_TTL_MS) / 1000,
     },
   });
   // Its addresses (discovery, redirects) follow the request's protocol and host, which

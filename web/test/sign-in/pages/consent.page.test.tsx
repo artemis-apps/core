@@ -27,6 +27,7 @@ const UID = 'interaction-1';
 
 const REQUEST: ConsentRequest = {
   app: {
+    kind: 'app',
     id: 'calendar',
     name: 'Calendar',
     description: null,
@@ -59,6 +60,21 @@ describe('ConsentPage', () => {
     expect(screen.getByText('View profile')).toBeDefined();
     expect(screen.getAllByText('New')).toHaveLength(1);
     expect(screen.getByText(MEMBER.account.name)).toBeDefined();
+  });
+
+  it('shows an installed application without an address', async () => {
+    stubFetch(
+      consentRoutes({
+        ...REQUEST,
+        app: { kind: 'native', id: 'ismou-mobile', name: 'Ismou mobile', description: null },
+      }),
+    );
+    renderRoute(fillPath(CORE_WEB_PATHS.consent, { uid: UID }));
+
+    expect(
+      await screen.findByText('Ismou mobile would like to use your account to:'),
+    ).toBeDefined();
+    expect(screen.getByText('Installed on your devices')).toBeDefined();
   });
 
   it('groups type permissions under their type, labelled by the type', async () => {

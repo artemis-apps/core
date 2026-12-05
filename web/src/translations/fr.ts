@@ -32,6 +32,7 @@ export const fr: Translation<CoreMessages> = {
       asks: (name: string) => `${name} souhaite utiliser votre compte pour :`,
       stores: (app: string, plural: string) =>
         `${app} peut aussi stocker vos ${plural.toLocaleLowerCase('fr')}`,
+      native: 'Installée sur vos appareils',
       new: 'Nouveau',
       signedInAs: 'Connecté',
       allow: 'Autoriser',
@@ -232,6 +233,33 @@ export const fr: Translation<CoreMessages> = {
         approve: 'Approuver',
         decline: 'Refuser',
         failed: 'Impossible de statuer sur la mise à jour',
+      },
+    },
+    nativeClients: {
+      title: 'Applications installées',
+      description:
+        'Les applications installées sur les téléphones et les ordinateurs. On s’y connecte avec son compte Ismou.',
+      loading: 'Chargement des applications installées',
+      failed: 'Impossible de charger les applications installées',
+      empty: 'Aucune application installée n’est enrôlée.',
+      enrolled: (date: string) => `Enrôlée le ${date}`,
+      permissionCount: (count: number) => (count > 1 ? `${count} permissions` : '1 permission'),
+      enrollment: {
+        title: 'Enrôler une application installée',
+        description: 'Collez le manifeste qui l’accompagne, puis vérifiez ce qu’elle demande.',
+        manifestHint:
+          'Son éditeur le fournit : `native-client.json` pour les applications mobiles Ismou.',
+        invalidManifest: 'Ce n’est pas le manifeste d’une application installée.',
+        redirects: 'Retour vers',
+        handOff:
+          'On peut s’y connecter aussitôt. L’enrôler à nouveau déconnecte tous les appareils.',
+      },
+      revocation: {
+        title: (name: string) => `Révoquer ${name} ?`,
+        description: (name: string) =>
+          `Tous les appareils connectés à ${name} sont déconnectés, et plus personne ne peut s’y connecter. Vous pourrez l’enrôler à nouveau plus tard.`,
+        failed: 'Impossible de révoquer',
+        confirm: 'Révoquer',
       },
     },
     enrollment: {

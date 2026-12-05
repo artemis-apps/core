@@ -39,9 +39,9 @@ function ConsentForm({ uid, request }: ConsentFormProps) {
   return (
     <Stack gap="lg">
       <Identity
-        media={<AppLogo src={app.iconUrl} name={app.name} />}
+        media={<AppLogo src={app.kind === 'app' ? app.iconUrl : undefined} name={app.name} />}
         title={app.name}
-        description={appAddress(app.url)}
+        description={app.kind === 'app' ? appAddress(app.url) : t.native}
       />
       <Text muted>{t.asks(app.name)}</Text>
       {groups.map((group) => (

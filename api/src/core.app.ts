@@ -58,6 +58,9 @@ import { createInstallationRepository } from './modules/marketplace/installation
 import { createInstalledAppProxy } from './modules/marketplace/installed-app.proxy';
 import { createMarketplaceRoutes } from './modules/marketplace/marketplace.routes';
 import { createMarketplaceService } from './modules/marketplace/marketplace.service';
+import { createNativeClientRepository } from './modules/native-clients/native-client.repository';
+import { createNativeClientRoutes } from './modules/native-clients/native-client.routes';
+import { createNativeClientService } from './modules/native-clients/native-client.service';
 import { createAccessTokenService } from './modules/oidc/access-token.service';
 import { createInteractionService } from './modules/oidc/interaction.service';
 import { coreApiResource, createOidcProvider } from './modules/oidc/oidc.provider';
@@ -168,12 +171,21 @@ export function createCoreApp({
     notifyAppsOfDeletion: accountDeletionNotifier.notify,
   });
   const consents = createAppConsentRepository(database);
+  const nativeClientRecords = createNativeClientRepository(database);
+  const nativeClientService = createNativeClientService({
+    clients: nativeClientRecords,
+    apps,
+    revokeClient: oidcRecords.deleteByClientId,
+    consents,
+    recordActivity,
+  });
   const appService = createAppService({
     coreUrl: publicUrl,
     apps,
     appGateway,
     securityEvents,
     revokeClient: oidcRecords.deleteByClientId,
+    isNativeClient: (clientId) => nativeClientRecords.find(clientId) !== undefined,
     consents,
     deleteAppFiles: storageService.deleteAllOf,
     recordActivity,
@@ -209,6 +221,7 @@ export function createCoreApp({
     signer,
     accountService,
     appService,
+    nativeClients: nativeClientService,
     browserSessions,
     cookies,
     fetch,
@@ -228,6 +241,7 @@ export function createCoreApp({
     apiResource,
     accountService,
     appService,
+    nativeClients: nativeClientService,
     entityTypes: entityTypeService,
     consents,
     recordActivity,
@@ -285,6 +299,7 @@ export function createCoreApp({
       createCurrentAccountRoutes({ accountService, requirePermissions, cookies }),
       createAccountRoutes({ accountService, requirePermissions }),
       createAppRoutes({ appService, requirePermissions, requireApp }),
+      createNativeClientRoutes({ nativeClientService, requirePermissions }),
       createMarketplaceRoutes({ marketplaceService, requirePermissions }),
       createLauncherRoutes({ launcherService, requireAccount }),
       createDirectoryRoutes({ accountService, requireAccount }),

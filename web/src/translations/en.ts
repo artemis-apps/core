@@ -37,6 +37,8 @@ export const en = {
       /** Under a type the app provides: it may also store the account's entities of that type. */
       stores: (app: string, plural: string) =>
         `${app} can also store your ${plural.toLocaleLowerCase('en')}`,
+      /** In place of an address, for an application installed on devices (a native client). */
+      native: 'Installed on your devices',
       new: 'New',
       signedInAs: 'Signed in',
       allow: 'Allow',
@@ -235,6 +237,32 @@ export const en = {
         approve: 'Approve',
         decline: 'Decline',
         failed: 'Unable to decide on the update',
+      },
+    },
+    /** Native clients: applications installed on devices (the mobile apps), with no address. */
+    nativeClients: {
+      title: 'Installed applications',
+      description:
+        'Applications installed on phones and computers. People sign in to them with their Ismou account.',
+      loading: 'Loading the installed applications',
+      failed: 'Unable to load the installed applications',
+      empty: 'No installed application is enrolled.',
+      enrolled: (date: string) => `Enrolled on ${date}`,
+      permissionCount: (count: number) => (count > 1 ? `${count} permissions` : '1 permission'),
+      enrollment: {
+        title: 'Enroll an installed application',
+        description: 'Paste the manifest it comes with, then review what it asks for.',
+        manifestHint: 'Its publisher provides it: `native-client.json` for the Ismou mobile apps.',
+        invalidManifest: 'This is not the manifest of an installed application.',
+        redirects: 'Returns to',
+        handOff: 'People can sign in to it at once. Enrolling it again signs every device out.',
+      },
+      revocation: {
+        title: (name: string) => `Revoke ${name}?`,
+        description: (name: string) =>
+          `Every device signed in to ${name} is signed out, and nobody can sign in to it any more. You can enroll it again later.`,
+        failed: 'Unable to revoke',
+        confirm: 'Revoke',
       },
     },
     enrollment: {
