@@ -33,3 +33,7 @@ pnpm build && pnpm start   # the built server, PUBLIC_URL=http://localhost:4000
 ## Release
 
 `git tag v0.2.0 && git push --tags`: the tag's workflow publishes `ghcr.io/ismou-workspace/core` at that version (and `latest`).
+
+## License
+
+[MIT](LICENSE)
