@@ -12,15 +12,16 @@ import {
 } from '@ismou-workspace/contracts';
 import { IN_MEMORY_DATABASE } from '@ismou-workspace/server-kit';
 import { startTestServer, type TestBrowser } from '@ismou-workspace/test-kit';
+import type { BuiltIns } from '../../src/built-ins';
 import { createCoreApp } from '../../src/core.app';
 import type { CoreConfig } from '../../src/core.config';
-import { openCoreDatabase } from '../../src/database/core-database';
+import { type CoreDatabase, openCoreDatabase } from '../../src/database/core-database';
 import type { AppSupervisor } from '../../src/modules/marketplace/app-process.supervisor';
 import type { TestApp } from './test-app';
 
 export const TEST_PASSWORD = 'correct horse battery';
 
-const TEST_DATABASE_CONFIG = {
+export const TEST_DATABASE_CONFIG = {
   databasePath: IN_MEMORY_DATABASE,
   migrationsFolder: resolve(import.meta.dirname, '../../drizzle'),
 } satisfies Partial<CoreConfig>;
@@ -36,6 +37,10 @@ export interface TestCoreOptions {
   localhost?: boolean;
   /** Runs the servers of the apps it installs. */
   supervisor?: Pick<AppSupervisor, 'start' | 'stop' | 'status'>;
+  /** Ismou's own apps it offers: none by default. */
+  builtIns?: BuiltIns;
+  /** The database of an earlier core (an upgrade); it stays open when this one closes. */
+  database?: CoreDatabase;
 }
 
 /** A core on an ephemeral port with a fresh in-memory database, serving only its API. */
@@ -45,8 +50,12 @@ export async function startTestCore({
   repositoryFetch,
   localhost = false,
   supervisor,
+  builtIns = { repositories: [], nativeClients: [] },
+  database: earlierDatabase,
 }: TestCoreOptions = {}) {
-  const { database, close: closeDatabase } = openCoreDatabase(TEST_DATABASE_CONFIG);
+  const { database, close: closeDatabase } = earlierDatabase
+    ? { database: earlierDatabase, close: () => {} }
+    : openCoreDatabase(TEST_DATABASE_CONFIG);
   const named = (url: string) => (localhost ? url.replace('127.0.0.1', 'localhost') : url);
   const server = await startTestServer((url) => {
     const config: CoreConfig = {
@@ -55,7 +64,7 @@ export async function startTestCore({
       publicUrl: named(url),
       ...extra,
     };
-    return createCoreApp({ database, config, fetch, repositoryFetch, supervisor }).fetch;
+    return createCoreApp({ database, config, fetch, repositoryFetch, supervisor, builtIns }).fetch;
   });
   const url = named(server.url);
   return {

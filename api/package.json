@@ -22,6 +22,8 @@
     "hono": "catalog:",
     "jose": "catalog:",
     "oidc-provider": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:",
     "sharp": "catalog:",
     "tar": "catalog:",
     "zod": "catalog:"

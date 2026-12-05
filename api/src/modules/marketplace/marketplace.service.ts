@@ -55,6 +55,11 @@ export interface MarketplaceServiceOptions {
     | { bundles: AppBundleStore; supervisor: Pick<AppSupervisor, 'start' | 'stop' | 'status'> }
     | undefined;
   appService: Pick<AppService, 'find' | 'enroll' | 'revoke'>;
+  /**
+   * The repositories every core lists (`built-in-repositories.json`): added when missing, never
+   * removed.
+   */
+  builtInRepositories: readonly string[];
   recordActivity: RecordActivity;
   logger: Logger;
   now?: () => number;
@@ -74,6 +79,7 @@ export function createMarketplaceService({
   packages,
   runtime,
   appService,
+  builtInRepositories,
   recordActivity,
   logger,
   now = Date.now,
@@ -81,6 +87,32 @@ export function createMarketplaceService({
   const listings = new Map<string, { listing: Listing; readAt: number }>();
   const jobs = new Map<string, Job>();
   const supervisor = runtime?.supervisor;
+
+  /** Where the core reads a repository's files: two addresses of the same files are one repository. */
+  const filesUrlOf = (url: string) => {
+    try {
+      return repositoryFilesUrl(url);
+    } catch {
+      return url;
+    }
+  };
+  const builtInFiles = new Set(builtInRepositories.map(filesUrlOf));
+  const isBuiltIn = (repository: AppRepositoryRecord) =>
+    builtInFiles.has(filesUrlOf(repository.url));
+
+  /**
+   * Lists the built-in repositories an administrator didn't add already (by any address of the
+   * same files): the ones they did add stay as they are, with the apps installed from them.
+   */
+  function addBuiltInRepositories() {
+    const listed = new Set(repositories.list().map(({ url }) => filesUrlOf(url)));
+    for (const url of builtInRepositories) {
+      if (listed.has(filesUrlOf(url))) continue;
+      repositories.create({ url, addedBy: null });
+      listed.add(filesUrlOf(url));
+    }
+  }
+  addBuiltInRepositories();
 
   function requireRuntime() {
     if (!runtime) {
@@ -147,6 +179,7 @@ export function createMarketplaceService({
     id: repository.id,
     url: repository.url,
     addedAt: repository.addedAt.toISOString(),
+    builtIn: isBuiltIn(repository),
     listing: await readListing(repository, fresh),
   });
 
@@ -258,7 +291,7 @@ export function createMarketplaceService({
         }
         throw error;
       }
-      if (repositories.findByUrl(input.url)) {
+      if (repositories.list().some(({ url }) => filesUrlOf(url) === filesUrlOf(input.url))) {
         throw new HTTPException(409, { message: 'This repository is listed already.' });
       }
       const repository = repositories.create({ url: input.url, addedBy });
@@ -273,6 +306,9 @@ export function createMarketplaceService({
     /** Removes a repository from the marketplace; the apps installed from it keep running. */
     removeRepository(id: string, removedBy: string) {
       const repository = getRepository(id);
+      if (isBuiltIn(repository)) {
+        throw new HTTPException(409, { message: 'Ismou lists this repository: it stays.' });
+      }
       repositories.delete(id);
       listings.delete(id);
       recordActivity({

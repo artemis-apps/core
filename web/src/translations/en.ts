@@ -249,6 +249,7 @@ export const en = {
       empty: 'No installed application is enrolled.',
       enrolled: (date: string) => `Enrolled on ${date}`,
       permissionCount: (count: number) => (count > 1 ? `${count} permissions` : '1 permission'),
+      builtIn: 'Built in',
       enrollment: {
         title: 'Enroll an installed application',
         description: 'Paste the manifest it comes with, then review what it asks for.',
@@ -332,6 +333,7 @@ export const en = {
       version: (version: string) => `Version ${version}`,
       restart: 'Restart',
       removeRepository: 'Remove the repository',
+      builtIn: 'Built in',
       repositoryRemoved: 'Its repository was removed: it keeps running.',
       states: {
         installing: 'Installing',

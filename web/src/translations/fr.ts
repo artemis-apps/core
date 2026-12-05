@@ -244,6 +244,7 @@ export const fr: Translation<CoreMessages> = {
       empty: 'Aucune application installée n’est enrôlée.',
       enrolled: (date: string) => `Enrôlée le ${date}`,
       permissionCount: (count: number) => (count > 1 ? `${count} permissions` : '1 permission'),
+      builtIn: 'Intégrée',
       enrollment: {
         title: 'Enrôler une application installée',
         description: 'Collez le manifeste qui l’accompagne, puis vérifiez ce qu’elle demande.',
@@ -330,6 +331,7 @@ export const fr: Translation<CoreMessages> = {
       version: (version: string) => `Version ${version}`,
       restart: 'Redémarrer',
       removeRepository: 'Retirer le dépôt',
+      builtIn: 'Intégré',
       repositoryRemoved: 'Son dépôt a été retiré : elle continue de tourner.',
       states: {
         installing: 'Installation',

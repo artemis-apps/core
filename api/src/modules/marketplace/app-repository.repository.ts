@@ -31,12 +31,7 @@ export function createAppRepositoryRepository(database: CoreDatabase) {
       return row && toRecord(row);
     },
 
-    findByUrl(url: string): AppRepositoryRecord | undefined {
-      const row = database.select().from(appRepositories).where(eq(appRepositories.url, url)).get();
-      return row && toRecord(row);
-    },
-
-    create(input: { url: string; addedBy: string }): AppRepositoryRecord {
+    create(input: { url: string; addedBy: string | null }): AppRepositoryRecord {
       const row = database
         .insert(appRepositories)
         .values({ ...input, addedAt: new Date() })

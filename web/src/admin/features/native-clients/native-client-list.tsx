@@ -16,6 +16,7 @@ import {
   EntityMenuButton,
   ErrorAlert,
   Identity,
+  Inline,
   RowAction,
   RowCell,
   RowColumns,
@@ -81,7 +82,8 @@ function NativeClientRow({ client, canRevoke, enrolledOn }: NativeClientRowProps
   const messages = useMessages();
   const t = messages.admin.nativeClients;
   const [revoking, setRevoking] = useState(false);
-  const actions: EntityMenuAction[] = canRevoke
+  const revocable = canRevoke && !client.builtIn;
+  const actions: EntityMenuAction[] = revocable
     ? [
         {
           id: 'revoke',
@@ -110,15 +112,18 @@ function NativeClientRow({ client, canRevoke, enrolledOn }: NativeClientRowProps
                 {client.description}
               </Text>
             )}
-            <Badge variant="subtle">{t.permissionCount(client.permissions.length)}</Badge>
+            <Inline gap="xs">
+              {client.builtIn && <Badge variant="subtle">{t.builtIn}</Badge>}
+              <Badge variant="subtle">{t.permissionCount(client.permissions.length)}</Badge>
+            </Inline>
           </RowCell>
         </RowColumns>
-        {canRevoke && (
+        {revocable && (
           <RowAction>
             <EntityMenuButton />
           </RowAction>
         )}
-        {canRevoke && (
+        {revocable && (
           <RevokeNativeClientDialog client={client} open={revoking} onOpenChange={setRevoking} />
         )}
       </RowListItem>

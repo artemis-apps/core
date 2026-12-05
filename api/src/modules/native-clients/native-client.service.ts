@@ -1,4 +1,6 @@
+import { isDeepStrictEqual } from 'node:util';
 import type { EnrolledNativeClient, NativeClientManifest } from '@ismou-workspace/contracts';
+import type { Logger } from '@ismou-workspace/server-kit';
 import { HTTPException } from 'hono/http-exception';
 import type { RecordActivity } from '../activity/activity-log.service';
 import type { AppRepository } from '../apps/app.repository';
@@ -14,6 +16,12 @@ export interface NativeClientServiceOptions {
   consents: Pick<AppConsentRepository, 'deleteByApp'>;
   /** Writes to the activity log (never throws). */
   recordActivity: RecordActivity;
+  /**
+   * The native clients every core enrolls (`built-in-native-clients.json`, Ismou's own Android
+   * apps): enrolled at start, again when their manifest changes, never revoked.
+   */
+  builtIns: readonly NativeClientManifest[];
+  logger?: Logger;
 }
 
 const activityDetails = (manifest: NativeClientManifest) => ({
@@ -34,14 +42,56 @@ export function createNativeClientService({
   revokeClient,
   consents,
   recordActivity,
+  builtIns,
+  logger,
 }: NativeClientServiceOptions) {
+  const builtInIds = new Set(builtIns.map(({ id }) => id));
+  const withBuiltIn = (client: EnrolledNativeClient): EnrolledNativeClient => ({
+    ...client,
+    builtIn: builtInIds.has(client.id),
+  });
+
+  /** Stores an enrollment; one replacing another drops the old one's grants and consents. */
+  function store(manifest: NativeClientManifest, enrolledBy: string | null) {
+    const replaced = clients.find(manifest.id);
+    const { client } = clients.enroll(manifest, enrolledBy);
+    if (replaced) {
+      revokeClient(client.id);
+      consents.deleteByApp(client.id);
+    }
+    recordActivity({
+      action: 'app:enrolled',
+      accountId: enrolledBy,
+      appId: client.id,
+      details: activityDetails(manifest),
+    });
+    return withBuiltIn(client);
+  }
+
+  /** Enrolls the built-in native clients missing, or whose manifest this core changed. */
+  function enrollBuiltIns() {
+    for (const manifest of builtIns) {
+      if (isDeepStrictEqual(clients.find(manifest.id)?.manifest, manifest)) continue;
+      if (apps.find(manifest.id)) {
+        logger?.warn(
+          { client: manifest.id },
+          'An app is enrolled with the id of a built-in client',
+        );
+        continue;
+      }
+      store(manifest, null);
+    }
+  }
+  enrollBuiltIns();
+
   return {
     list(): EnrolledNativeClient[] {
-      return clients.list().map(({ client }) => client);
+      return clients.list().map(({ client }) => withBuiltIn(client));
     },
 
     find(clientId: string): RegisteredNativeClient | undefined {
-      return clients.find(clientId);
+      const registered = clients.find(clientId);
+      return registered && { ...registered, client: withBuiltIn(registered.client) };
     },
 
     /**
@@ -52,25 +102,19 @@ export function createNativeClientService({
       if (apps.find(manifest.id)) {
         throw new HTTPException(409, { message: `An app is enrolled as ${manifest.id}.` });
       }
-      const replaced = clients.find(manifest.id);
-      const { client } = clients.enroll(manifest, enrolledBy);
-      if (replaced) {
-        revokeClient(client.id);
-        consents.deleteByApp(client.id);
+      if (builtInIds.has(manifest.id)) {
+        throw new HTTPException(409, { message: `Ismou enrolls ${manifest.id} itself.` });
       }
-      recordActivity({
-        action: 'app:enrolled',
-        accountId: enrolledBy,
-        appId: client.id,
-        details: activityDetails(manifest),
-      });
-      return client;
+      return store(manifest, enrolledBy);
     },
 
     /** Revokes a native client: its consents, grants and tokens go with it. */
     revoke(clientId: string, revokedBy: string) {
       const registered = clients.find(clientId);
       if (!registered) throw new HTTPException(404, { message: 'Native client not found.' });
+      if (builtInIds.has(clientId)) {
+        throw new HTTPException(409, { message: 'Ismou enrolls this client itself: it stays.' });
+      }
       clients.delete(clientId);
       revokeClient(clientId);
       consents.deleteByApp(clientId);

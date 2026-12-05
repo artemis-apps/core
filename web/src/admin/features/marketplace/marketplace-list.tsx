@@ -112,7 +112,7 @@ function MarketplaceRow({
           },
         ]
       : []),
-    ...(repository && canWrite
+    ...(repository && !repository.builtIn && canWrite
       ? [
           {
             id: 'remove',
@@ -190,6 +190,7 @@ function MarketplaceRow({
                     : t.states[installation.state]}
                 </Badge>
               )}
+              {repository?.builtIn && <Badge variant="subtle">{t.builtIn}</Badge>}
               {(installation?.version ?? available?.package.version) && (
                 <Badge variant="subtle">
                   {t.version(installation?.version ?? available?.package.version ?? '')}

@@ -20,6 +20,7 @@ const toRegistered = ({ manifest, enrolledAt }: NativeClientRow): RegisteredNati
     permissions: manifest.permissions,
     redirectUris: manifest.redirectUris,
     enrolledAt: enrolledAt.toISOString(),
+    builtIn: false,
   },
   manifest,
 });
@@ -41,7 +42,7 @@ export function createNativeClientRepository(database: CoreDatabase) {
     },
 
     /** Stores an enrolled native client, replacing the enrollment of the same id. */
-    enroll(manifest: NativeClientManifest, enrolledBy: string): RegisteredNativeClient {
+    enroll(manifest: NativeClientManifest, enrolledBy: string | null): RegisteredNativeClient {
       const values = { manifest, enrolledBy, enrolledAt: new Date() };
       const row = database
         .insert(nativeClients)

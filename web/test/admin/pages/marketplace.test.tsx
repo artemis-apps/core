@@ -21,6 +21,7 @@ const REPOSITORY: AppRepository = {
   id: 'repository-1',
   url: 'https://github.com/acme/notes',
   addedAt: '2026-12-01T10:00:00.000Z',
+  builtIn: false,
   listing: {
     status: 'available',
     package: {

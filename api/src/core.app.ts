@@ -15,11 +15,13 @@ import {
 } from '@ismou-workspace/server-kit';
 import { normalizeImage } from '@ismou-workspace/server-kit/images';
 import { Hono } from 'hono';
+import { BUILT_INS, type BuiltIns } from './built-ins';
 import type { CoreConfig } from './core.config';
 import type { CoreDatabase } from './database/core-database';
 import { createAccountRepository } from './modules/accounts/account.repository';
 import { createAccountRoutes } from './modules/accounts/account.routes';
 import { createAccountService } from './modules/accounts/account.service';
+import { createAvatarImages } from './modules/accounts/avatar-images';
 import { createCurrentAccountRoutes } from './modules/accounts/current-account.routes';
 import { createActivityRoutes } from './modules/activity/activity.routes';
 import { createActivityEventRepository } from './modules/activity/activity-event.repository';
@@ -100,6 +102,8 @@ export interface CoreAppOptions {
    * the marketplace installs nothing.
    */
   supervisor?: Pick<AppSupervisor, 'start' | 'stop' | 'status'>;
+  /** Ismou's own apps, offered without an administrator; tests start without them. */
+  builtIns?: BuiltIns;
 }
 
 /** Composition root of the core: wires repositories, services and routes. */
@@ -111,6 +115,7 @@ export function createCoreApp({
   fetch: outboundFetch = globalThis.fetch,
   repositoryFetch = globalThis.fetch,
   supervisor,
+  builtIns = BUILT_INS,
 }: CoreAppOptions) {
   const { publicUrl, webRoot } = config;
   // The apps the core runs are reached on the loopback interface, where they listen; every
@@ -178,6 +183,8 @@ export function createCoreApp({
     revokeClient: oidcRecords.deleteByClientId,
     consents,
     recordActivity,
+    builtIns: builtIns.nativeClients,
+    logger: failureLogger,
   });
   const appService = createAppService({
     coreUrl: publicUrl,
@@ -208,6 +215,7 @@ export function createCoreApp({
           }
         : undefined,
     appService,
+    builtInRepositories: builtIns.repositories,
     recordActivity,
     logger: failureLogger,
   });
@@ -297,7 +305,14 @@ export function createCoreApp({
       createBrandRoutes(),
       createBrowserSessionRoutes({ accountService, browserSessions, cookies }),
       createCurrentAccountRoutes({ accountService, requirePermissions, cookies }),
-      createAccountRoutes({ accountService, requirePermissions }),
+      createAccountRoutes({
+        accountService,
+        avatarImages: createAvatarImages({
+          findAccount: accounts.findById,
+          readFile: (fileId) => storageService.readPublic(fileId).content,
+        }),
+        requirePermissions,
+      }),
       createAppRoutes({ appService, requirePermissions, requireApp }),
       createNativeClientRoutes({ nativeClientService, requirePermissions }),
       createMarketplaceRoutes({ marketplaceService, requirePermissions }),
