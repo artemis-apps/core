@@ -300,6 +300,7 @@ export const en = {
       install: 'Install',
       enroll: 'Enroll',
       update: (version: string) => `Update to ${version}`,
+      updateAll: (count: number) => `Update all (${count})`,
       version: (version: string) => `Version ${version}`,
       restart: 'Restart',
       removeRepository: 'Remove the repository',

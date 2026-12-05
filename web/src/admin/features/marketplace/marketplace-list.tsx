@@ -39,7 +39,21 @@ import {
   useRemoveRepository,
   useRepositories,
   useUpdateInstallation,
+  useUpdateInstallations,
 } from './use-marketplace';
+
+/** The version the repository offers beyond the installed one, if any. */
+function newerVersionOf(
+  repository: AppRepository | undefined,
+  installation: Installation | undefined,
+): string | undefined {
+  const listing = repository?.listing;
+  if (!installation || listing?.status !== 'available') return undefined;
+  const { version } = listing.package;
+  return version !== installation.version ? version : undefined;
+}
+
+const isSettling = ({ state }: Installation) => state === 'installing' || state === 'starting';
 
 const STATE_BADGES: Record<InstallationState, 'info' | 'subtle' | 'tag'> = {
   installing: 'info',
@@ -55,9 +69,16 @@ interface MarketplaceRowProps {
   installation: Installation | undefined;
   canWrite: boolean;
   onEnroll: (installation: Installation) => void;
+  onUpdated: (appId: string) => void;
 }
 
-function MarketplaceRow({ repository, installation, canWrite, onEnroll }: MarketplaceRowProps) {
+function MarketplaceRow({
+  repository,
+  installation,
+  canWrite,
+  onEnroll,
+  onUpdated,
+}: MarketplaceRowProps) {
   const messages = useMessages();
   const t = messages.admin.marketplace;
   const install = useInstallApp();
@@ -67,10 +88,7 @@ function MarketplaceRow({ repository, installation, canWrite, onEnroll }: Market
   const listing = repository?.listing;
   const available = listing?.status === 'available' ? listing : undefined;
   const name = installation?.name ?? available?.package.name ?? repository?.url ?? '';
-  const newerVersion =
-    installation && available && available.package.version !== installation.version
-      ? available.package.version
-      : undefined;
+  const newerVersion = newerVersionOf(repository, installation);
   const mayEnroll = installation?.state === 'running' && !installation.enrolled;
 
   const actions: EntityMenuAction[] = [
@@ -201,9 +219,12 @@ function MarketplaceRow({ repository, installation, canWrite, onEnroll }: Market
                 {installation && newerVersion && (
                   <Button
                     size="sm"
-                    variant="outline"
-                    loading={update.isPending}
-                    onClick={() => update.mutate(installation.appId)}
+                    loading={update.isPending || isSettling(installation)}
+                    onClick={() =>
+                      update.mutate(installation.appId, {
+                        onSuccess: () => onUpdated(installation.appId),
+                      })
+                    }
                   >
                     <ArrowsClockwiseIcon />
                     {t.update(newerVersion)}
@@ -234,13 +255,19 @@ export interface MarketplaceListProps {
   canWrite: boolean;
   /** Enrolls an installed app again (an administrator revoked it). */
   onEnroll: (installation: Installation) => void;
+  /** An app was updated: its new version is on its way. */
+  onUpdated: (appId: string) => void;
 }
 
-/** The apps of the trusted repositories, with what runs of them, and the installed apps left. */
-export function MarketplaceList({ canWrite, onEnroll }: MarketplaceListProps) {
+/**
+ * The apps of the trusted repositories, with what runs of them, and the installed apps left.
+ * With several updates waiting, one button updates them all.
+ */
+export function MarketplaceList({ canWrite, onEnroll, onUpdated }: MarketplaceListProps) {
   const t = useMessages().admin.marketplace;
   const repositories = useRepositories();
   const installations = useInstallations();
+  const updateAll = useUpdateInstallations();
 
   if (repositories.isPending || installations.isPending) {
     return <RowListSkeleton label={t.loading} rows={3} media="square" badges={2} />;
@@ -275,17 +302,40 @@ export function MarketplaceList({ canWrite, onEnroll }: MarketplaceListProps) {
       />
     );
   }
+  const updatable = rows.flatMap(({ repository, installation }) =>
+    installation && !isSettling(installation) && newerVersionOf(repository, installation)
+      ? [installation.appId]
+      : [],
+  );
   return (
-    <RowList aria-label={t.title}>
-      {rows.map(({ key, repository, installation }) => (
-        <MarketplaceRow
-          key={key}
-          repository={repository}
-          installation={installation}
-          canWrite={canWrite}
-          onEnroll={onEnroll}
-        />
-      ))}
-    </RowList>
+    <Stack gap="md">
+      {canWrite && updatable.length > 1 && (
+        <Stack gap="sm">
+          <Inline justify="end">
+            <Button
+              size="sm"
+              loading={updateAll.isPending}
+              onClick={() => updateAll.mutate({ appIds: updatable, onUpdated })}
+            >
+              <ArrowsClockwiseIcon />
+              {t.updateAll(updatable.length)}
+            </Button>
+          </Inline>
+          <ErrorAlert title={t.failed} error={updateAll.error} />
+        </Stack>
+      )}
+      <RowList aria-label={t.title}>
+        {rows.map(({ key, repository, installation }) => (
+          <MarketplaceRow
+            key={key}
+            repository={repository}
+            installation={installation}
+            canWrite={canWrite}
+            onEnroll={onEnroll}
+            onUpdated={onUpdated}
+          />
+        ))}
+      </RowList>
+    </Stack>
   );
 }

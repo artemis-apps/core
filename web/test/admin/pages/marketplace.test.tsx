@@ -1,11 +1,12 @@
 import {
   type AppRepository,
   CORE_API_PATHS,
+  type EnrolledApp,
   type Installation,
   MARKETPLACE_API_PATHS,
 } from '@ismou-workspace/contracts';
 import { type StubbedRoutes, stubFetch } from '@ismou-workspace/web-kit/testing';
-import { cleanup, fireEvent, screen } from '@testing-library/react';
+import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CORE_WEB_PATHS } from '../../../src/app.paths';
 import { ADMINISTRATOR, signedIn } from '../../support/fixtures';
@@ -45,6 +46,57 @@ const INSTALLATION: Installation = {
   enrolled: false,
   installedAt: '2026-12-02T10:00:00.000Z',
 };
+
+/** Tasks, a second app of its own repository, with an update too. */
+const TASKS_REPOSITORY: AppRepository = {
+  ...REPOSITORY,
+  id: 'repository-2',
+  url: 'https://github.com/acme/tasks',
+  listing: {
+    status: 'available',
+    package: {
+      id: 'tasks',
+      name: 'Tasks',
+      description: 'Things to do.',
+      version: '2.1.0',
+      runtime: 1,
+      bundle: { url: 'tasks-2.1.0.tar.gz', sha256: 'b'.repeat(64) },
+    },
+    iconUrl: null,
+  },
+};
+
+const TASKS: Installation = {
+  ...INSTALLATION,
+  appId: 'tasks',
+  repositoryId: 'repository-2',
+  name: 'Tasks',
+  version: '2.0.0',
+  url: 'https://ismou.test/apps/tasks',
+  enrolled: true,
+};
+
+/** Notes once enrolled; its update asks for more. */
+const NOTES_APP: EnrolledApp = {
+  id: 'notes',
+  url: 'https://ismou.test/apps/notes',
+  name: 'Notes',
+  description: null,
+  permissions: ['account:read'],
+  types: [],
+  provides: {},
+  iconUrl: 'https://ismou.test/apps/notes/.well-known/ismou/icon.svg',
+  kinds: {},
+  handles: {},
+  listed: true,
+  enrolledAt: '2026-12-02T10:00:00.000Z',
+  pendingUpdate: null,
+};
+
+const updatesOf = (fetchMock: ReturnType<typeof stubFetch>) =>
+  fetchMock.mock.calls
+    .filter(([url, init]) => init?.method === 'PUT' && String(url).includes('/installations/'))
+    .map(([url]) => String(url).split('/').at(-1));
 
 const routes = (installations: Installation[], extra: StubbedRoutes = {}): StubbedRoutes => ({
   ...signedIn(ADMINISTRATOR),
@@ -87,6 +139,8 @@ describe('the marketplace page', () => {
 
     expect(await screen.findByText('Not enrolled')).toBeDefined();
     expect(screen.getByRole('button', { name: 'Update to 1.1.0' })).toBeDefined();
+    // One update alone: nothing to update all at once.
+    expect(screen.queryByRole('button', { name: /^Update all/ })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Enroll' }));
 
     expect(await screen.findByText('Not reachable.')).toBeDefined();
@@ -117,5 +171,72 @@ describe('the marketplace page', () => {
         ),
       ).toBe(true);
     });
+  });
+
+  it('updates every app with an update, one after the other', async () => {
+    const fetchMock = stubFetch({
+      ...routes([{ ...INSTALLATION, enrolled: true }, TASKS]),
+      [`GET ${MARKETPLACE_API_PATHS.repositories}`]: () =>
+        Response.json({ repositories: [REPOSITORY, TASKS_REPOSITORY] }),
+      'PUT /api/marketplace/installations/notes': () =>
+        Response.json({ ...INSTALLATION, state: 'installing' }, { status: 202 }),
+      'PUT /api/marketplace/installations/tasks': () =>
+        Response.json({ ...TASKS, state: 'installing' }, { status: 202 }),
+    });
+    renderRoute(CORE_WEB_PATHS.marketplace);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Update all (2)' }));
+
+    await vi.waitFor(() => expect(updatesOf(fetchMock)).toEqual(['notes', 'tasks']));
+  });
+
+  it('opens the review of what an updated app asks for, once its new version runs', {
+    timeout: 15_000,
+  }, async () => {
+    let phase: 'old' | 'installing' | 'new' = 'old';
+    const installation = (): Installation =>
+      phase === 'old'
+        ? { ...INSTALLATION, enrolled: true }
+        : phase === 'installing'
+          ? { ...INSTALLATION, enrolled: true, state: 'installing' }
+          : { ...INSTALLATION, enrolled: true, version: '1.1.0' };
+    stubFetch({
+      ...routes([]),
+      [`GET ${MARKETPLACE_API_PATHS.installations}`]: () => {
+        const answer = Response.json({ installations: [installation()] });
+        // Installing once, then its new version runs.
+        if (phase === 'installing') phase = 'new';
+        return answer;
+      },
+      'PUT /api/marketplace/installations/notes': () => {
+        phase = 'installing';
+        return Response.json({ ...INSTALLATION, state: 'installing' }, { status: 202 });
+      },
+      [`GET ${CORE_API_PATHS.apps}`]: () =>
+        Response.json({
+          apps: [
+            phase === 'new'
+              ? {
+                  ...NOTES_APP,
+                  pendingUpdate: {
+                    ...NOTES_APP,
+                    permissions: ['account:read', 'drive.item:read'],
+                    receivedAt: '2026-12-05T10:00:00.000Z',
+                  },
+                }
+              : NOTES_APP,
+          ],
+        }),
+    });
+    renderRoute(CORE_WEB_PATHS.marketplace);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Update to 1.1.0' }));
+
+    const dialog = await screen.findByRole(
+      'dialog',
+      { name: 'Notes asks for more' },
+      { timeout: 10_000 },
+    );
+    expect(within(dialog).getByRole('button', { name: 'Approve' })).toBeDefined();
   });
 });

@@ -298,6 +298,7 @@ export const fr: Translation<CoreMessages> = {
       install: 'Installer',
       enroll: 'Enrôler',
       update: (version: string) => `Mettre à jour vers ${version}`,
+      updateAll: (count: number) => `Tout mettre à jour (${count})`,
       version: (version: string) => `Version ${version}`,
       restart: 'Redémarrer',
       removeRepository: 'Retirer le dépôt',

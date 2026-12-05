@@ -13,12 +13,22 @@ import {
 
 export const ENROLLED_APPS_QUERY_KEY = ['apps'] as const;
 
-/** `enabled: false` when the account may not list apps (`admin:apps:read`). */
-export function useEnrolledApps({ enabled = true }: { enabled?: boolean } = {}) {
+/**
+ * `enabled: false` when the account may not list apps (`admin:apps:read`); `refreshEvery`: asked
+ * again that often (milliseconds), while waiting for an app to tell something.
+ */
+export function useEnrolledApps({
+  enabled = true,
+  refreshEvery = false,
+}: {
+  enabled?: boolean;
+  refreshEvery?: number | false;
+} = {}) {
   return useQuery({
     queryKey: ENROLLED_APPS_QUERY_KEY,
     queryFn: ({ signal }) => fetchEnrolledApps(signal),
     enabled,
+    refetchInterval: refreshEvery,
   });
 }
 

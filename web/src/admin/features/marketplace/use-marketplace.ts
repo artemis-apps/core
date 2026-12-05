@@ -86,6 +86,32 @@ export function useUpdateInstallation() {
   return useMutation({ mutationFn: updateInstallation, onSuccess: refresh });
 }
 
+/**
+ * Updates several apps, one after the other (each restarts its server), telling each one as it
+ * goes (`onUpdated`). Stops at the first refusal, the apps before it updated.
+ */
+export function useUpdateInstallations() {
+  const refresh = useRefreshMarketplace();
+  return useMutation({
+    mutationFn: async ({
+      appIds,
+      onUpdated,
+    }: {
+      appIds: readonly string[];
+      onUpdated: (appId: string) => void;
+    }) => {
+      try {
+        for (const appId of appIds) {
+          await updateInstallation(appId);
+          onUpdated(appId);
+        }
+      } finally {
+        await refresh();
+      }
+    },
+  });
+}
+
 export function useUninstallApp() {
   const refresh = useRefreshMarketplace();
   return useMutation({
