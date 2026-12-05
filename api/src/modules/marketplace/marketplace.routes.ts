@@ -1,4 +1,7 @@
 import {
+  type AddressingProbe,
+  type AppAddressing,
+  AppAddressingInputSchema,
   type AppRepository,
   AppRepositoryInputSchema,
   type AppRepositoryList,
@@ -27,6 +30,25 @@ export function createMarketplaceRoutes({
   const write = requirePermissions('admin:apps:write');
 
   return new Hono()
+    .get(MARKETPLACE_API_PATHS.addressingProbe, (context) => {
+      context.header('Cache-Control', 'no-store');
+      return context.json({ probe: marketplaceService.probe() } satisfies AddressingProbe);
+    })
+    .get(MARKETPLACE_API_PATHS.addressing, read, (context) =>
+      context.json(marketplaceService.addressing() satisfies AppAddressing),
+    )
+    .put(
+      MARKETPLACE_API_PATHS.addressing,
+      write,
+      validate('json', AppAddressingInputSchema),
+      async (context) => {
+        const addressing = await marketplaceService.setAddressing(
+          context.req.valid('json').mode,
+          context.get('current').account.id,
+        );
+        return context.json(addressing satisfies AppAddressing);
+      },
+    )
     .get(MARKETPLACE_API_PATHS.repositories, read, async (context) =>
       context.json({
         repositories: await marketplaceService.listRepositories(),

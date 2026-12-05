@@ -6,6 +6,8 @@ import { join, resolve } from 'node:path';
 import {
   APP_BUNDLE_SERVER,
   APP_PROTOCOL_PATHS,
+  type AppAddressing,
+  type AppAddressingMode,
   type AppManifest,
   type AppPackageInput,
   type AppRepository,
@@ -25,6 +27,7 @@ import type {
   AppProcessSpec,
   AppSupervisor,
 } from '../../../src/modules/marketplace/app-process.supervisor';
+import { fetchByHost } from '../../support/fetch-by-host';
 import { startTestApp, type TestApp } from '../../support/test-app';
 import { register, startTestCore, type TestCore } from '../../support/test-core';
 
@@ -103,7 +106,11 @@ let appsFolder: string;
 /** What the repository publishes: its package, and its files. */
 let published: { package?: AppPackageInput; files: Map<string, Uint8Array> };
 
-async function start({ runsApps = true } = {}) {
+/** Whether subdomains of the core reach it (a wildcard DNS record, certificate and route). */
+let subdomainsReach = true;
+
+async function start({ runsApps = true, localhost = false } = {}) {
+  subdomainsReach = true;
   fake = createFakeSupervisor();
   appsFolder = await mkdtemp(join(tmpdir(), 'ismou-workspace-'));
   const bundle = await createBundle('1.0.0');
@@ -122,8 +129,13 @@ async function start({ runsApps = true } = {}) {
         }
       : {},
     supervisor: fake.supervisor,
+    localhost,
     repositoryFetch: async (input) => {
       const { url } = new Request(input);
+      if (new URL(url).hostname.endsWith('.localhost')) {
+        if (!subdomainsReach) throw new TypeError(`getaddrinfo ENOTFOUND ${new URL(url).hostname}`);
+        return fetchByHost(url);
+      }
       if (url === PACKAGE_URL && published.package) return Response.json(published.package);
       const file = published.files.get(url);
       return file ? new Response(file) : new Response('Not found', { status: 404 });
@@ -332,5 +344,91 @@ describe('a core that runs no apps', () => {
   it('lists repositories but installs nothing', async () => {
     const repository = await addRepository();
     expect((await install(repository.id)).status).toBe(409);
+  });
+});
+
+describe('where installed apps live', { timeout: 30_000 }, () => {
+  beforeEach(() => start({ localhost: true }));
+
+  const subdomainUrl = () => core.url.replace('//localhost', '//notes.localhost');
+  const setAddressing = (mode: AppAddressingMode) =>
+    admin.request(core.api(MARKETPLACE_API_PATHS.addressing), {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ mode }),
+    });
+
+  async function installNotes() {
+    const repository = await addRepository();
+    await install(repository.id);
+    await settled({ state: 'running', enrolled: true });
+  }
+
+  it('is under a path of the core, until switched', async () => {
+    const addressing = await json<AppAddressing>(
+      admin.request(core.api(MARKETPLACE_API_PATHS.addressing)),
+    );
+    expect(addressing).toEqual({
+      mode: 'path',
+      examples: {
+        path: `${core.url}/apps/drive`,
+        subdomain: core.url.replace('//localhost', '//drive.localhost'),
+      },
+    });
+  });
+
+  it('moves every app to a subdomain, its enrollment and old links with it', async () => {
+    await installNotes();
+
+    const response = await setAddressing('subdomain');
+    expect(response.status).toBe(200);
+    expect(((await response.json()) as AppAddressing).mode).toBe('subdomain');
+    await settled({ state: 'running', enrolled: true, url: subdomainUrl() });
+
+    expect(fake.started.at(-1)?.publicUrl).toBe(subdomainUrl());
+    const manifest = await json<AppManifest>(
+      fetchByHost(`${subdomainUrl()}${APP_PROTOCOL_PATHS.manifest}`),
+    );
+    expect(manifest.url).toBe(subdomainUrl());
+    const { apps } = await json<EnrolledAppList>(admin.request(core.api(CORE_API_PATHS.apps)));
+    expect(apps.map(({ url, pendingUpdate }) => ({ url, pendingUpdate }))).toEqual([
+      { url: subdomainUrl(), pendingUpdate: null },
+    ]);
+
+    const old = await fetch(`${core.url}/apps/notes/cookies?a=1`, { redirect: 'manual' });
+    expect(old.status).toBe(308);
+    expect(old.headers.get('location')).toBe(`${subdomainUrl()}/cookies?a=1`);
+    expect((await fetchByHost(core.url.replace('//localhost', '//other.localhost'))).status).toBe(
+      404,
+    );
+
+    // And back under a path: the subdomain leads there.
+    expect((await setAddressing('path')).status).toBe(200);
+    await settled({ state: 'running', enrolled: true, url: `${core.url}/apps/notes` });
+    const back = await fetchByHost(`${subdomainUrl()}/cookies`);
+    expect(back.status).toBe(308);
+    expect(back.headers.get('location')).toBe(`${core.url}/apps/notes/cookies`);
+  });
+
+  it('stays where it is when subdomains do not reach the core', async () => {
+    await installNotes();
+    subdomainsReach = false;
+
+    const response = await setAddressing('subdomain');
+
+    expect(response.status).toBe(400);
+    expect(await response.text()).toContain('ENOTFOUND');
+    await settled({ state: 'running', enrolled: true, url: `${core.url}/apps/notes` });
+  });
+
+  it('is switched by administrators of apps only', async () => {
+    const member = createTestBrowser();
+    await register(core, member, 'grace@example.com');
+    const response = await member.request(core.api(MARKETPLACE_API_PATHS.addressing), {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ mode: 'subdomain' }),
+    });
+    expect(response.status).toBe(403);
   });
 });

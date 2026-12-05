@@ -1,4 +1,6 @@
 import {
+  type AppAddressingMode,
+  AppAddressingSchema,
   type AppRepositoryInput,
   AppRepositoryListSchema,
   AppRepositorySchema,
@@ -47,5 +49,16 @@ export function uninstallApp(appId: string, deleteData: boolean) {
   const query = new URLSearchParams({ deleteData: String(deleteData) });
   return fetchNoContent(`${fillPath(MARKETPLACE_API_PATHS.installation, { appId })}?${query}`, {
     method: 'DELETE',
+  });
+}
+
+export function fetchAppAddressing(signal?: AbortSignal) {
+  return fetchJson(MARKETPLACE_API_PATHS.addressing, AppAddressingSchema, { signal });
+}
+
+export function setAppAddressing(mode: AppAddressingMode) {
+  return fetchJson(MARKETPLACE_API_PATHS.addressing, AppAddressingSchema, {
+    method: 'PUT',
+    body: { mode },
   });
 }

@@ -1,13 +1,19 @@
-import type { AppRepositoryInput, Installation } from '@ismou-workspace/contracts';
+import type {
+  AppAddressingMode,
+  AppRepositoryInput,
+  Installation,
+} from '@ismou-workspace/contracts';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
 import { LAUNCHER_QUERY_KEY } from '../../../shared/frame/use-launcher';
 import {
   addRepository,
+  fetchAppAddressing,
   fetchInstallations,
   fetchRepositories,
   installApp,
   removeRepository,
+  setAppAddressing,
   uninstallApp,
   updateInstallation,
 } from '../../api/marketplace.api';
@@ -16,6 +22,7 @@ import { ENROLLED_APPS_QUERY_KEY } from '../apps/use-enrolled-apps';
 const MARKETPLACE_QUERY_KEY = ['marketplace'] as const;
 const REPOSITORIES_QUERY_KEY = [...MARKETPLACE_QUERY_KEY, 'repositories'] as const;
 const INSTALLATIONS_QUERY_KEY = [...MARKETPLACE_QUERY_KEY, 'installations'] as const;
+const ADDRESSING_QUERY_KEY = [...MARKETPLACE_QUERY_KEY, 'addressing'] as const;
 /** While an app is being installed or starts, how often its state is asked again. */
 const INSTALLING_REFRESH_MS = 2_000;
 
@@ -117,6 +124,23 @@ export function useUninstallApp() {
   return useMutation({
     mutationFn: ({ appId, deleteData }: { appId: string; deleteData: boolean }) =>
       uninstallApp(appId, deleteData),
+    onSuccess: refresh,
+  });
+}
+
+/** Where the apps Ismou runs live: under a path of its address, or on subdomains. */
+export function useAppAddressing() {
+  return useQuery({
+    queryKey: ADDRESSING_QUERY_KEY,
+    queryFn: ({ signal }) => fetchAppAddressing(signal),
+  });
+}
+
+/** Switches where the apps live: each restarts at its new address (`useInstallations` follows). */
+export function useSetAppAddressing() {
+  const refresh = useRefreshMarketplace();
+  return useMutation({
+    mutationFn: (mode: AppAddressingMode) => setAppAddressing(mode),
     onSuccess: refresh,
   });
 }

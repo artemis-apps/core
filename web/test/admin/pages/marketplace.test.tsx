@@ -1,4 +1,5 @@
 import {
+  type AppAddressing,
   type AppRepository,
   CORE_API_PATHS,
   type EnrolledApp,
@@ -94,6 +95,11 @@ const NOTES_APP: EnrolledApp = {
   pendingUpdate: null,
 };
 
+const ADDRESSING: AppAddressing = {
+  mode: 'path',
+  examples: { path: 'https://ismou.test/apps/drive', subdomain: 'https://drive.ismou.test' },
+};
+
 const updatesOf = (fetchMock: ReturnType<typeof stubFetch>) =>
   fetchMock.mock.calls
     .filter(([url, init]) => init?.method === 'PUT' && String(url).includes('/installations/'))
@@ -104,6 +110,7 @@ const routes = (installations: Installation[], extra: StubbedRoutes = {}): Stubb
   [`GET ${MARKETPLACE_API_PATHS.repositories}`]: () =>
     Response.json({ repositories: [REPOSITORY] }),
   [`GET ${MARKETPLACE_API_PATHS.installations}`]: () => Response.json({ installations }),
+  [`GET ${MARKETPLACE_API_PATHS.addressing}`]: () => Response.json(ADDRESSING),
   ...extra,
 });
 
@@ -239,5 +246,30 @@ describe('the marketplace page', () => {
       { timeout: 10_000 },
     );
     expect(within(dialog).getByRole('button', { name: 'Approve' })).toBeDefined();
+  });
+
+  it('moves the apps to subdomains once confirmed', async () => {
+    const fetchMock = stubFetch(
+      routes([INSTALLATION], {
+        [`PUT ${MARKETPLACE_API_PATHS.addressing}`]: () =>
+          Response.json({ ...ADDRESSING, mode: 'subdomain' }),
+      }),
+    );
+    renderRoute(CORE_WEB_PATHS.marketplace);
+
+    expect(await screen.findByText('For example https://ismou.test/apps/drive')).toBeDefined();
+    fireEvent.click(screen.getByRole('radio', { name: 'On subdomains' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(/https:\/\/drive\.ismou\.test/)).toBeDefined();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Move the apps' }));
+
+    await vi.waitFor(() =>
+      expect(
+        fetchMock.mock.calls.find(
+          ([url, init]) =>
+            init?.method === 'PUT' && String(url).endsWith(MARKETPLACE_API_PATHS.addressing),
+        )?.[1]?.body,
+      ).toBe(JSON.stringify({ mode: 'subdomain' })),
+    );
   });
 });

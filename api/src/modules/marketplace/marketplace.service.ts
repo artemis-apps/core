@@ -1,14 +1,22 @@
+import { randomBytes } from 'node:crypto';
 import {
+  AddressingProbeSchema,
+  APP_ADDRESSING_MODES,
   APP_RUNTIME,
+  type AppAddressing,
+  type AppAddressingMode,
   type AppPackage,
   type AppRepository,
   type AppRepositoryInput,
+  INSTALLED_APPS_PATH,
   type Installation,
   type InstallationState,
   InvalidRepositoryUrlError,
   installedAppUrl,
+  MARKETPLACE_API_PATHS,
   repositoryFilesUrl,
   repositoryFileUrl,
+  supportsSubdomainApps,
 } from '@ismou-workspace/contracts';
 import type { InternalRoute, Logger } from '@ismou-workspace/server-kit';
 import { HTTPException } from 'hono/http-exception';
@@ -19,12 +27,17 @@ import { type AppPackageGateway, AppPackageUnavailableError } from './app-packag
 import type { AppSupervisor } from './app-process.supervisor';
 import type { AppRepositoryRecord, AppRepositoryRepository } from './app-repository.repository';
 import type { InstallationRecord, InstallationRepository } from './installation.repository';
+import type { MarketplaceSettingRepository } from './marketplace-setting.repository';
 
 /**
  * Ids no app the core runs may take: on the core's origin, cookies are named after their owner
  * (`ismou_<owner>_…`), and these are the core's own.
  */
 const RESERVED_APP_IDS = new Set(['core', 'oidc']);
+/** `/apps/<id>` and everything under it. */
+const INSTALLED_APP_PATH = new RegExp(`^${INSTALLED_APPS_PATH}/([a-z][a-z0-9-]{1,31})(?:/|$)`);
+/** How long the check of subdomains waits for the core to answer itself. */
+const PROBE_TIMEOUT_MS = 10_000;
 /** Repositories change rarely: what they offer is read again after this long. */
 const LISTING_TTL_MS = 5 * 60 * 1000;
 
@@ -54,7 +67,13 @@ export interface MarketplaceServiceOptions {
   runtime:
     | { bundles: AppBundleStore; supervisor: Pick<AppSupervisor, 'start' | 'stop' | 'status'> }
     | undefined;
-  appService: Pick<AppService, 'find' | 'enroll' | 'revoke'>;
+  appService: Pick<AppService, 'find' | 'enroll' | 'revoke' | 'relocate'>;
+  settings: MarketplaceSettingRepository;
+  /**
+   * Reaches the core from outside, through DNS and its TLS proxy: checks that subdomains of its
+   * host reach it before apps move there.
+   */
+  publicFetch: typeof globalThis.fetch;
   /**
    * The repositories every core lists (`built-in-repositories.json`): added when missing, never
    * removed.
@@ -79,6 +98,8 @@ export function createMarketplaceService({
   packages,
   runtime,
   appService,
+  settings,
+  publicFetch,
   builtInRepositories,
   recordActivity,
   logger,
@@ -113,6 +134,55 @@ export function createMarketplaceService({
     }
   }
   addBuiltInRepositories();
+
+  /** Where an installed app lives, in the core's addressing (or `mode`). */
+  const appUrlOf = (appId: string, mode: AppAddressingMode = settings.appAddressing()) =>
+    installedAppUrl(coreUrl, appId, mode);
+  /** Whether an app is enrolled at one of the addresses the core gives it, whichever mode. */
+  const isEnrolledHere = (appId: string) => {
+    const url = appService.find(appId)?.app.url;
+    return APP_ADDRESSING_MODES.some((mode) => url === appUrlOf(appId, mode));
+  };
+  const addressingOf = (mode: AppAddressingMode): AppAddressing => ({
+    mode,
+    examples: {
+      path: installedAppUrl(coreUrl, 'drive', 'path'),
+      subdomain: supportsSubdomainApps(coreUrl)
+        ? installedAppUrl(coreUrl, 'drive', 'subdomain')
+        : null,
+    },
+  });
+  /** This core's answer to `addressingProbe`: whoever echoes it is this core. */
+  const probe = randomBytes(16).toString('hex');
+
+  /** Refuses subdomains that don't reach this core: a missing DNS record, certificate or route. */
+  async function checkSubdomains() {
+    if (!supportsSubdomainApps(coreUrl)) {
+      throw new HTTPException(400, {
+        message: 'The core lives at an IP address: its apps can only live under a path.',
+      });
+    }
+    const host = `ismou-check-${randomBytes(4).toString('hex')}`;
+    const url = `${installedAppUrl(coreUrl, host, 'subdomain')}${MARKETPLACE_API_PATHS.addressingProbe}`;
+    let answer: unknown;
+    try {
+      const response = await publicFetch(url, {
+        signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
+        redirect: 'manual',
+      });
+      answer = response.ok ? await response.json() : `HTTP ${response.status}`;
+    } catch (error) {
+      answer = messageOf(error);
+    }
+    const parsed = AddressingProbeSchema.safeParse(answer);
+    if (!parsed.success || parsed.data.probe !== probe) {
+      throw new HTTPException(400, {
+        message: `${new URL(url).host} does not reach this Ismou (${
+          typeof answer === 'string' ? answer : 'another server answered'
+        }): add a wildcard DNS record and certificate for *.${new URL(coreUrl).host}, passed to Ismou by your proxy.`,
+      });
+    }
+  }
 
   function requireRuntime() {
     if (!runtime) {
@@ -184,7 +254,7 @@ export function createMarketplaceService({
   });
 
   function toInstallation(record: InstallationRecord): Installation {
-    const url = installedAppUrl(coreUrl, record.appId);
+    const url = appUrlOf(record.appId);
     const job = jobs.get(record.appId);
     const running = supervisor?.status(record.appId);
     return {
@@ -207,10 +277,10 @@ export function createMarketplaceService({
     await supervisor.start({
       appId,
       ...layout,
-      publicUrl: installedAppUrl(coreUrl, appId),
+      publicUrl: appUrlOf(appId),
       env: {
         NODE_ENV: 'production',
-        PUBLIC_URL: installedAppUrl(coreUrl, appId),
+        PUBLIC_URL: appUrlOf(appId),
         CORE_URL: coreUrl,
         CORE_INTERNAL_URL: coreInternalUrl,
       },
@@ -227,6 +297,7 @@ export function createMarketplaceService({
     appPackage: AppPackage,
     repositoryUrl: string | undefined,
     enrollAs: string | undefined,
+    movedBy?: string,
   ) {
     const { appId } = record;
     const { sha256 } = appPackage.bundle;
@@ -265,10 +336,17 @@ export function createMarketplaceService({
     await bundles
       .prune(appId, sha256)
       .catch((error) => logger.warn({ err: error, app: appId }, 'Unable to remove old files'));
+    const enrolledAt = appService.find(appId)?.app.url;
+    if (enrolledAt && enrolledAt !== appUrlOf(appId) && isEnrolledHere(appId)) {
+      // The core's addressing changed: its enrollment follows it to its new address.
+      await appService
+        .relocate(appId, appUrlOf(appId), movedBy ?? null)
+        .catch((error) => logger.warn({ err: error, app: appId }, 'Unable to move an app'));
+    }
     if (enrollAs && !appService.find(appId)) {
       // Not enrolled (its types conflict...): it runs, and administrators enroll it by hand.
       await appService
-        .enroll({ url: installedAppUrl(coreUrl, appId) }, enrollAs)
+        .enroll({ url: appUrlOf(appId) }, enrollAs)
         .catch((error) =>
           logger.warn({ err: error, app: appId }, 'Unable to enroll an installed app'),
         );
@@ -353,7 +431,7 @@ export function createMarketplaceService({
         details: {
           name: appPackage.name,
           version: appPackage.version,
-          url: installedAppUrl(coreUrl, record.appId),
+          url: appUrlOf(record.appId),
         },
       });
       void deploy(record, appPackage, repository.url, installedBy);
@@ -384,7 +462,7 @@ export function createMarketplaceService({
           details: {
             name: appPackage.name,
             version: appPackage.version,
-            url: installedAppUrl(coreUrl, appId),
+            url: appUrlOf(appId),
           },
         });
       }
@@ -400,7 +478,7 @@ export function createMarketplaceService({
     async uninstall(appId: string, deleteData: boolean, uninstalledBy: string) {
       const record = getInstallation(appId);
       checkIdle(appId);
-      if (appService.find(appId)?.app.url === installedAppUrl(coreUrl, appId)) {
+      if (isEnrolledHere(appId)) {
         appService.revoke(appId, uninstalledBy, deleteData);
       }
       if (runtime) {
@@ -426,15 +504,77 @@ export function createMarketplaceService({
       }
     },
 
+    /** How the core addresses the apps it runs. */
+    addressing(): AppAddressing {
+      return addressingOf(settings.appAddressing());
+    },
+
+    /** This core's answer to a probe, on whichever host reached it. */
+    probe(): string {
+      return probe;
+    },
+
+    /**
+     * Switches how the core addresses the apps it runs, then restarts each at its new address,
+     * where its enrollment follows it. Subdomains must reach this core first.
+     */
+    async setAddressing(mode: AppAddressingMode, changedBy: string): Promise<AppAddressing> {
+      if (mode !== settings.appAddressing()) {
+        for (const { appId } of installations.list()) checkIdle(appId);
+        if (mode === 'subdomain') await checkSubdomains();
+        settings.setAppAddressing(mode, changedBy);
+        recordActivity({
+          action: 'admin:marketplace-updated',
+          accountId: changedBy,
+          details: { appAddressing: mode },
+        });
+        if (runtime) {
+          for (const record of installations.list()) {
+            const repository = record.repositoryId
+              ? repositories.find(record.repositoryId)
+              : undefined;
+            void deploy(record, record.package, repository?.url, undefined, changedBy);
+          }
+        }
+      }
+      return addressingOf(mode);
+    },
+
+    /**
+     * Which installed app a request is for, by its host and path: the app and the path its
+     * server gets, or where it lives now (an app's address in the other mode), nothing on a
+     * subdomain holding no app, or `undefined` (the core's own).
+     */
+    route(
+      url: URL,
+    ): { appId: string; path: string } | { redirect: string } | { missing: true } | undefined {
+      const mode = settings.appAddressing();
+      const coreHost = new URL(coreUrl).host;
+      const installed = (appId: string | undefined) =>
+        appId && installations.find(appId) ? appId : undefined;
+      if (url.host !== coreHost && url.host.endsWith(`.${coreHost}`)) {
+        const appId = installed(url.host.slice(0, -coreHost.length - 1));
+        // Another subdomain is no app: only the check of subdomains is answered there.
+        if (!appId) {
+          return url.pathname === MARKETPLACE_API_PATHS.addressingProbe
+            ? undefined
+            : { missing: true };
+        }
+        if (mode === 'subdomain') return { appId, path: `${url.pathname}${url.search}` };
+        return { redirect: `${appUrlOf(appId, 'path')}${url.pathname}${url.search}` };
+      }
+      const match = INSTALLED_APP_PATH.exec(url.pathname);
+      const appId = installed(match?.[1]);
+      if (!appId || !match) return undefined;
+      if (mode === 'path') return { appId, path: `${url.pathname}${url.search}` };
+      const within = url.pathname.slice(`${INSTALLED_APPS_PATH}/${appId}`.length) || '/';
+      return { redirect: `${appUrlOf(appId, 'subdomain')}${within}${url.search}` };
+    },
+
     /** Where an installed app's server answers now, on the loopback interface. */
     portOf(appId: string): number | undefined {
       const status = supervisor?.status(appId);
       return status?.state === 'running' ? status.port : undefined;
-    },
-
-    /** Whether the core runs that app (it may be starting, or failed). */
-    isInstalled(appId: string): boolean {
-      return installations.find(appId) !== undefined;
     },
 
     /** Where the core reaches installed apps directly (`createRoutedFetch`). */
@@ -444,7 +584,7 @@ export function createMarketplaceService({
         return port
           ? [
               {
-                publicUrl: installedAppUrl(coreUrl, appId),
+                publicUrl: appUrlOf(appId),
                 internalOrigin: `http://127.0.0.1:${port}`,
               },
             ]

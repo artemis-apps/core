@@ -318,6 +318,28 @@ export const en = {
       } satisfies Record<EnrollmentWarningCode, { title: string; description: string }>,
     },
     marketplace: {
+      addressing: {
+        title: 'Where installed apps live',
+        description:
+          'Under a path of Ismou’s address, or each on a subdomain of it: an origin of its own, safer, which needs a wildcard DNS record and certificate. Apps enrolled from elsewhere keep their own address.',
+        label: 'Address',
+        modes: { path: 'Under a path', subdomain: 'On subdomains' },
+        example: (url: string) => `For example ${url}`,
+        current: (mode: string, url: string) => `${mode}: for example ${url}.`,
+        loadFailed: 'Unable to load where apps live',
+        failed: 'The apps did not move',
+        switched: 'The apps restart at their new address.',
+        confirm: {
+          title: (mode: string) => `Move the apps: ${mode.toLowerCase()}?`,
+          toSubdomains: (url: string) =>
+            `Each app moves to a subdomain of Ismou (${url}). Ismou first checks that a random subdomain reaches it: add a wildcard DNS record and certificate (*.) for its address, passed to Ismou by your proxy.`,
+          toPaths: (url: string) =>
+            `Each app moves back under a path of Ismou’s address (${url}). Its subdomain redirects there while the DNS record stays.`,
+          restart:
+            'Every app restarts at its new address, which takes a few seconds. Old links lead to the new addresses; people sign in to the apps again, through Ismou.',
+          action: 'Move the apps',
+        },
+      },
       title: 'Marketplace',
       description:
         'Applications from the repositories you trust: Ismou downloads them, runs them under its own address and enrolls them.',

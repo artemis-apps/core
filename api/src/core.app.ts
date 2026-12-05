@@ -60,6 +60,7 @@ import { createInstallationRepository } from './modules/marketplace/installation
 import { createInstalledAppProxy } from './modules/marketplace/installed-app.proxy';
 import { createMarketplaceRoutes } from './modules/marketplace/marketplace.routes';
 import { createMarketplaceService } from './modules/marketplace/marketplace.service';
+import { createMarketplaceSettingRepository } from './modules/marketplace/marketplace-setting.repository';
 import { createNativeClientRepository } from './modules/native-clients/native-client.repository';
 import { createNativeClientRoutes } from './modules/native-clients/native-client.routes';
 import { createNativeClientService } from './modules/native-clients/native-client.service';
@@ -95,7 +96,10 @@ export interface CoreAppOptions {
   runBackgroundJobs?: boolean;
   /** Used to reach apps; injected in tests. */
   fetch?: typeof globalThis.fetch;
-  /** Used to read app repositories, on the public Internet; injected in tests. */
+  /**
+   * Used to read app repositories, and to check that subdomains of the core reach it: on the
+   * public Internet; injected in tests.
+   */
   repositoryFetch?: typeof globalThis.fetch;
   /**
    * Runs the servers of installed apps (`config.apps` says where their files are). Without one,
@@ -215,6 +219,8 @@ export function createCoreApp({
           }
         : undefined,
     appService,
+    settings: createMarketplaceSettingRepository(database),
+    publicFetch: repositoryFetch,
     builtInRepositories: builtIns.repositories,
     recordActivity,
     logger: failureLogger,

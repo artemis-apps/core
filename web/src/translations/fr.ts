@@ -316,6 +316,28 @@ export const fr: Translation<CoreMessages> = {
       },
     },
     marketplace: {
+      addressing: {
+        title: 'Adresse des applications installées',
+        description:
+          'Sous un chemin de l’adresse d’Ismou, ou chacune sur un sous-domaine : une origine à elle, plus sûre, qui demande un enregistrement DNS et un certificat génériques. Les applications inscrites depuis ailleurs gardent leur adresse.',
+        label: 'Adresse',
+        modes: { path: 'Sous un chemin', subdomain: 'Sur des sous-domaines' },
+        example: (url: string) => `Par exemple ${url}`,
+        current: (mode: string, url: string) => `${mode} : par exemple ${url}.`,
+        loadFailed: 'Impossible de charger l’adresse des applications',
+        failed: 'Les applications n’ont pas changé d’adresse',
+        switched: 'Les applications redémarrent à leur nouvelle adresse.',
+        confirm: {
+          title: (mode: string) => `Déplacer les applications : ${mode.toLowerCase()} ?`,
+          toSubdomains: (url: string) =>
+            `Chaque application passe sur un sous-domaine d’Ismou (${url}). Ismou vérifie d’abord qu’un sous-domaine au hasard l’atteint : ajoutez un enregistrement DNS et un certificat génériques (*.) pour son adresse, transmis à Ismou par votre proxy.`,
+          toPaths: (url: string) =>
+            `Chaque application revient sous un chemin de l’adresse d’Ismou (${url}). Son sous-domaine y redirige tant que l’enregistrement DNS reste.`,
+          restart:
+            'Chaque application redémarre à sa nouvelle adresse, en quelques secondes. Les anciens liens mènent aux nouvelles adresses ; chacun se reconnecte aux applications, via Ismou.',
+          action: 'Déplacer les applications',
+        },
+      },
       title: 'Boutique',
       description:
         'Les applications des dépôts auxquels vous faites confiance : Ismou les télécharge, les exécute sous sa propre adresse et les enrôle.',

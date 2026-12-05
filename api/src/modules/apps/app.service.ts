@@ -256,6 +256,37 @@ export function createAppService({
     return updated.app;
   }
 
+  /**
+   * The manifest an enrolled app sends at each start. What widens no trust applies at once;
+   * the rest waits for an administrator.
+   */
+  function receiveManifest(appId: string, manifest: AppManifest) {
+    if (manifest.id !== appId) {
+      throw new HTTPException(403, { message: 'An app sends its own manifest only.' });
+    }
+    const registered = getRegistered(appId);
+    if (isDeepStrictEqual(manifest, registered.manifest)) {
+      // Back to what is in force: a pending update is moot.
+      if (registered.pendingManifest) apps.replacePendingManifest(appId, null);
+      return;
+    }
+    if (widensTrust(registered.manifest, manifest)) {
+      if (isDeepStrictEqual(manifest, registered.pendingManifest)) return;
+      // Refused now rather than once approved: the app hears of it at its start.
+      checkTypes(manifest);
+      apps.replacePendingManifest(appId, manifest);
+      recordActivity({
+        level: 'warn',
+        action: 'app:update-pending',
+        appId,
+        details: activityDetails(manifest),
+      });
+      return;
+    }
+    applyManifest(registered, manifest);
+    recordActivity({ action: 'app:updated', appId, details: activityDetails(manifest) });
+  }
+
   return {
     list(): EnrolledApp[] {
       return apps.list().map(({ app }) => app);
@@ -289,35 +320,32 @@ export function createAppService({
       return app;
     },
 
+    receiveManifest,
+
     /**
-     * The manifest an enrolled app sends at each start. What widens no trust applies at once;
-     * the rest waits for an administrator.
+     * Moves an app the core runs to `url`, its address once the core's addressing changed (an
+     * administrator switched it): its address changes at once, consents kept. The manifest it
+     * serves there then counts as the one it sends at its start: what else it adds waits.
      */
-    receiveManifest(appId: string, manifest: AppManifest) {
-      if (manifest.id !== appId) {
-        throw new HTTPException(403, { message: 'An app sends its own manifest only.' });
-      }
+    async relocate(appId: string, url: string, movedBy: string | null) {
       const registered = getRegistered(appId);
-      if (isDeepStrictEqual(manifest, registered.manifest)) {
-        // Back to what is in force: a pending update is moot.
-        if (registered.pendingManifest) apps.replacePendingManifest(appId, null);
-        return;
-      }
-      if (widensTrust(registered.manifest, manifest)) {
-        if (isDeepStrictEqual(manifest, registered.pendingManifest)) return;
-        // Refused now rather than once approved: the app hears of it at its start.
-        checkTypes(manifest);
-        apps.replacePendingManifest(appId, manifest);
-        recordActivity({
-          level: 'warn',
-          action: 'app:update-pending',
-          appId,
-          details: activityDetails(manifest),
+      const live = await appGateway.fetchManifest(url);
+      if (live.id !== appId || live.url !== url) {
+        throw new HTTPException(422, {
+          message: `The app at ${url} is not ${registered.app.name} living there.`,
         });
-        return;
       }
-      applyManifest(registered, manifest);
-      recordActivity({ action: 'app:updated', appId, details: activityDetails(manifest) });
+      if (registered.manifest.url !== url) {
+        const moved = { ...registered.manifest, url };
+        applyManifest(registered, moved);
+        recordActivity({
+          action: 'app:updated',
+          accountId: movedBy,
+          appId,
+          details: activityDetails(moved),
+        });
+      }
+      receiveManifest(appId, live);
     },
 
     /** Puts the pending manifest in force: accounts consent to what it adds at their next sign-in. */

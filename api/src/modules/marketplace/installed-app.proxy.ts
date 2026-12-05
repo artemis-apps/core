@@ -1,19 +1,15 @@
 import type { ApiErrorBody } from '@ismou-workspace/contracts';
-import { INSTALLED_APPS_PATH } from '@ismou-workspace/contracts';
 import { proxy } from 'hono/proxy';
 import type { MarketplaceService } from './marketplace.service';
 
-/** `/apps/<id>` and everything under it. */
-const INSTALLED_APP_PATH = new RegExp(`^${INSTALLED_APPS_PATH}/([a-z][a-z0-9-]{1,31})(?:/|$)`);
-
 export interface InstalledAppProxyOptions {
-  marketplaceService: Pick<MarketplaceService, 'isInstalled' | 'portOf'>;
+  marketplaceService: Pick<MarketplaceService, 'route' | 'portOf'>;
 }
 
-const errorResponse = (message: string, status: number) =>
+const errorResponse = (message: string, status: number, retry = true) =>
   Response.json({ error: { message } } satisfies ApiErrorBody, {
     status,
-    headers: { 'Cache-Control': 'no-store', 'Retry-After': '5' },
+    headers: { 'Cache-Control': 'no-store', ...(retry ? { 'Retry-After': '5' } : {}) },
   });
 
 /**
@@ -51,17 +47,21 @@ function withOwnSetCookies(appId: string, response: Response): Response {
 }
 
 /**
- * Passes the requests for the apps the core runs (`/apps/<id>/…`) to their servers: path,
- * method, headers and body as they are, but cookies: on one origin, the browser sends every
- * cookie of the platform, and an app gets (and sets) its own only. The app's own stack answers
- * (its headers, its CSRF protection); the core's stays out.
+ * Passes the requests for the apps the core runs (`/apps/<id>/…`, or `<id>.<core host>` on
+ * subdomains) to their servers: path, method, headers and body as they are, but cookies: on one
+ * origin, the browser sends every cookie of the platform, and an app gets (and sets) its own
+ * only. The app's own stack answers (its headers, its CSRF protection); the core's stays out.
+ * An app's address in the mode the core left redirects to its address now.
  */
 export function createInstalledAppProxy({ marketplaceService }: InstalledAppProxyOptions) {
   /** The response of the installed app, or `undefined` for a request it isn't for. */
   return async (request: Request, clientAddress?: string): Promise<Response | undefined> => {
     const url = new URL(request.url);
-    const appId = INSTALLED_APP_PATH.exec(url.pathname)?.[1];
-    if (!appId || !marketplaceService.isInstalled(appId)) return undefined;
+    const route = marketplaceService.route(url);
+    if (!route) return undefined;
+    if ('missing' in route) return errorResponse('No application lives here.', 404, false);
+    if ('redirect' in route) return Response.redirect(route.redirect, 308);
+    const { appId, path } = route;
     const port = marketplaceService.portOf(appId);
     if (!port) return errorResponse('This application is not running at the moment.', 503);
     const headers = new Headers(request.headers);
@@ -73,7 +73,7 @@ export function createInstalledAppProxy({ marketplaceService }: InstalledAppProx
     headers.set('x-forwarded-proto', url.protocol.replace(':', ''));
     if (clientAddress) headers.set('x-forwarded-for', clientAddress);
     try {
-      const response = await proxy(`http://127.0.0.1:${port}${url.pathname}${url.search}`, {
+      const response = await proxy(`http://127.0.0.1:${port}${path}`, {
         raw: request,
         headers,
         redirect: 'manual',

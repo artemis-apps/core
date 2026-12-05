@@ -12,7 +12,19 @@ One container, one volume:
 docker run -d -p 8080:8080 -v ismou:/data -e PUBLIC_URL=https://ismou.example.com ghcr.io/ismou-workspace/core
 ```
 
-Put a TLS proxy (Caddy, Traefik, Coolify…) in front of port 8080, open it and register: the first account administers the platform. In Admin › Marketplace, add the repositories of the applications you want (`https://github.com/ismou-workspace/contacts`…) and install them: Ismou downloads each one, runs it under its own address (`https://ismou.example.com/apps/<id>`) and enrolls it. Applications running on other servers enroll from their address, in Admin › Applications. [`deploy/docker-compose.yml`](deploy/docker-compose.yml) does the same, with Office's Document Server as an option. See [Marketplace](https://github.com/ismou-workspace/sdk/tree/main/docs/architecture/marketplace.md).
+Put a TLS proxy (Caddy, Traefik, Coolify…) in front of port 8080, open it and register: the first account administers the platform. Admin › Marketplace lists Ismou's own applications: install those you want, and add other repositories you trust. Ismou downloads each one, runs it under its own address (`https://ismou.example.com/apps/<id>`) and enrolls it.
+
+**Applications on subdomains.** Each application can rather live on a subdomain (`https://contacts.ismou.example.com`): an origin of its own, safer. Point a wildcard DNS record (`*.ismou.example.com`) at the server, give the proxy a wildcard certificate (a DNS challenge) and pass every host to port 8080, then switch in Admin › Marketplace › Where installed apps live. Ismou checks that a subdomain reaches it before moving anything. With Caddy:
+
+```
+ismou.example.com, *.ismou.example.com {
+  tls {
+    dns <your DNS provider> <its API token>
+  }
+  reverse_proxy ismou:8080
+}
+```
+Applications running on other servers enroll from their address, in Admin › Applications. [`deploy/docker-compose.yml`](deploy/docker-compose.yml) does the same, with Office's Document Server as an option. See [Marketplace](https://github.com/ismou-workspace/sdk/tree/main/docs/architecture/marketplace.md).
 
 ## Develop
 

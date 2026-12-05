@@ -8,6 +8,7 @@ export { appConsents } from '../modules/consents/app-consent.entity';
 export { entityShares } from '../modules/entities/entity-share.entity';
 export { appRepositories } from '../modules/marketplace/app-repository.entity';
 export { installations } from '../modules/marketplace/installation.entity';
+export { marketplaceSettings } from '../modules/marketplace/marketplace-setting.entity';
 export { nativeClients } from '../modules/native-clients/native-client.entity';
 export { oidcRecords } from '../modules/oidc/oidc-record.entity';
 export { oidcSecrets } from '../modules/oidc/oidc-secret.entity';
