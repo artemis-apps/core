@@ -9,10 +9,10 @@ This repository is the core: its API (`api/`) and web client (`web/`), and its i
 One container, one volume:
 
 ```sh
-docker run -d -p 4000:4000 -v ismou:/data -e PUBLIC_URL=https://ismou.example.com ghcr.io/ismou-workspace/core
+docker run -d -p 8080:8080 -v ismou:/data -e PUBLIC_URL=https://ismou.example.com ghcr.io/ismou-workspace/core
 ```
 
-Put a TLS proxy (Caddy, Traefik, Coolify…) in front of port 4000, open it and register: the first account administers the platform. In Admin › Marketplace, add the repositories of the applications you want (`https://github.com/ismou-workspace/contacts`…) and install them: Ismou downloads each one, runs it under its own address (`https://ismou.example.com/apps/<id>`) and enrolls it. Applications running on other servers enroll from their address, in Admin › Applications. [`deploy/docker-compose.yml`](deploy/docker-compose.yml) does the same, with Office's Document Server as an option. See [Marketplace](https://github.com/ismou-workspace/sdk/tree/main/docs/architecture/marketplace.md).
+Put a TLS proxy (Caddy, Traefik, Coolify…) in front of port 8080, open it and register: the first account administers the platform. In Admin › Marketplace, add the repositories of the applications you want (`https://github.com/ismou-workspace/contacts`…) and install them: Ismou downloads each one, runs it under its own address (`https://ismou.example.com/apps/<id>`) and enrolls it. Applications running on other servers enroll from their address, in Admin › Applications. [`deploy/docker-compose.yml`](deploy/docker-compose.yml) does the same, with Office's Document Server as an option. See [Marketplace](https://github.com/ismou-workspace/sdk/tree/main/docs/architecture/marketplace.md).
 
 ## Develop
 

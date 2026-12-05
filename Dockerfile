@@ -23,7 +23,7 @@ FROM node:${NODE_VERSION}-alpine AS runtime
 # PUBLIC_URL is required at runtime: the public origin of Ismou. The apps installed from the
 # marketplace live in /data/apps, and run on the native modules this image holds (node_modules).
 ENV NODE_ENV=production \
-    PORT=4000 \
+    PORT=8080 \
     DATABASE_PATH=/data/core.db \
     APPS_FOLDER=/data/apps \
     WEB_ROOT=/app/web \
@@ -36,7 +36,7 @@ COPY --from=build /repo/web/dist ./web
 RUN mkdir /data && chown node:node /data
 USER node
 VOLUME /data
-EXPOSE 4000
+EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=3s \
   CMD node -e "fetch('http://127.0.0.1:' + process.env.PORT + '/oidc/.well-known/openid-configuration').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
 CMD ["node", "--enable-source-maps", "dist/server.mjs"]
