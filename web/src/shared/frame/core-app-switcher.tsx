@@ -1,5 +1,10 @@
 import type { LauncherEntry } from '@ismou-workspace/contracts';
-import { AccountAppIcon, AdminAppIcon, AppSwitcher, type AppSwitcherEntry } from '@ismou-workspace/ui';
+import {
+  AccountAppIcon,
+  AdminAppIcon,
+  AppSwitcher,
+  type AppSwitcherEntry,
+} from '@ismou-workspace/ui';
 import type { CoreInterface } from './core-frame';
 import { useLauncher } from './use-launcher';
 

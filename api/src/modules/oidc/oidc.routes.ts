@@ -1,4 +1,6 @@
 import type { IncomingMessage } from 'node:http';
+import type { HttpBindings } from '@hono/node-server';
+import { RESPONSE_ALREADY_SENT } from '@hono/node-server/utils/response';
 import {
   CORE_CONSENT_PAGE_PATH,
   CORE_INTERACTION_PATHS,
@@ -9,8 +11,6 @@ import {
   fillPath,
   RETURN_TO_PARAM,
 } from '@ismou-workspace/contracts';
-import type { HttpBindings } from '@hono/node-server';
-import { RESPONSE_ALREADY_SENT } from '@hono/node-server/utils/response';
 import { type Context, Hono } from 'hono';
 import { csrf } from 'hono/csrf';
 import { HTTPException } from 'hono/http-exception';

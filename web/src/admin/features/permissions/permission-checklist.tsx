@@ -1,4 +1,8 @@
-import { ADMIN_NAMESPACE, ADMIN_PERMISSIONS, type AdminPermission } from '@ismou-workspace/contracts';
+import {
+  ADMIN_NAMESPACE,
+  ADMIN_PERMISSIONS,
+  type AdminPermission,
+} from '@ismou-workspace/contracts';
 import { CheckboxField, SectionLabel, Stack } from '@ismou-workspace/ui';
 import { useTranslator } from '@ismou-workspace/web-kit';
 import { togglePermission } from './toggle-permission';

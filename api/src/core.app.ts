@@ -1,3 +1,4 @@
+import type { HttpBindings } from '@hono/node-server';
 import {
   CORE_ACTIVITY_PATHS,
   CORE_API_PATHS,
@@ -13,7 +14,6 @@ import {
   type Logger,
 } from '@ismou-workspace/server-kit';
 import { normalizeImage } from '@ismou-workspace/server-kit/images';
-import type { HttpBindings } from '@hono/node-server';
 import { Hono } from 'hono';
 import type { CoreConfig } from './core.config';
 import type { CoreDatabase } from './database/core-database';
