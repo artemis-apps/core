@@ -116,7 +116,7 @@ export function createOidcProvider({
   fetch,
 }: OidcProviderOptions) {
   const apiResource = coreApiResource(coreUrl);
-  return new Provider(issuer, {
+  const provider = new Provider(issuer, {
     adapter: createOidcAdapterFactory({
       records,
       findClient: (clientId) => {
@@ -240,4 +240,9 @@ form.append(confirm); form.submit();</script>`),
       Grant: GRANT_TTL_MS / 1000,
     },
   });
+  // Its addresses (discovery, redirects) follow the request's protocol and host, which
+  // `oidc-routes` sets to the core's public ones: whoever asks (a browser behind a TLS proxy, an
+  // installed app on the loopback interface), they are the issuer's.
+  provider.proxy = true;
+  return provider;
 }

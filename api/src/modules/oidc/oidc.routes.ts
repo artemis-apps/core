@@ -32,6 +32,19 @@ export interface OidcRoutesOptions {
 type OidcContext = Context<{ Bindings: HttpBindings }>;
 
 /**
+ * Presents a request to `oidc-provider` as made to the core's public address: it builds its
+ * addresses (discovery, redirects) and decides on secure cookies from the request (`proxy`, see
+ * `oidc.provider.ts`). Behind a TLS proxy the core sees plain http; an installed app reaches it on
+ * the loopback interface: either way, the issuer's protocol and host are the public ones.
+ */
+function asPublicRequest(incoming: IncomingMessage, coreUrl: string): IncomingMessage {
+  const { protocol, host } = new URL(coreUrl);
+  incoming.headers['x-forwarded-proto'] = protocol.slice(0, -1);
+  incoming.headers['x-forwarded-host'] = host;
+  return incoming;
+}
+
+/**
  * Mounts `oidc-provider` (a Koa app working on Node's req/res) under the issuer path, and
  * resolves its interactions: the core browser session signs in, the consent page consents.
  */
@@ -52,7 +65,8 @@ export function createOidcRoutes({
 
   /** The interaction of this browser (its interaction cookie), which must be the one named. */
   async function interactionOf(context: OidcContext): Promise<Interaction> {
-    const { incoming, outgoing } = context.env;
+    const { outgoing } = context.env;
+    const incoming = asPublicRequest(context.env.incoming, coreUrl);
     const interaction = await provider.interactionDetails(incoming, outgoing).catch(() => {
       throw new HTTPException(404, { message: 'This sign-in expired: start again from the app.' });
     });
@@ -70,7 +84,8 @@ export function createOidcRoutes({
 
   /** Ends the interaction; the browser follows the returned URL back to the provider. */
   async function decide(context: OidcContext, result: InteractionResults) {
-    const { incoming, outgoing } = context.env;
+    const { outgoing } = context.env;
+    const incoming = asPublicRequest(context.env.incoming, coreUrl);
     const redirectTo = await provider.interactionResult(incoming, outgoing, result, {
       mergeWithLastSubmission: false,
     });
@@ -81,7 +96,10 @@ export function createOidcRoutes({
     new Hono<{ Bindings: HttpBindings }>()
       .all(`${mountPath}/*`, (context) => {
         // Same contract as Express mounting: the provider derives its mount path from originalUrl.
-        const request: IncomingMessage & { originalUrl?: string } = context.env.incoming;
+        const request: IncomingMessage & { originalUrl?: string } = asPublicRequest(
+          context.env.incoming,
+          coreUrl,
+        );
         request.originalUrl = request.url;
         request.url = request.url?.slice(mountPath.length) || '/';
         handleWithProvider(request, context.env.outgoing);
@@ -104,7 +122,8 @@ export function createOidcRoutes({
             new URL(fillPath(CORE_CONSENT_PAGE_PATH, { uid: interaction.uid }), coreUrl).href,
           );
         }
-        const { incoming, outgoing } = context.env;
+        const { outgoing } = context.env;
+        const incoming = asPublicRequest(context.env.incoming, coreUrl);
         await provider.interactionFinished(incoming, outgoing, outcome.result, {
           mergeWithLastSubmission: false,
         });
